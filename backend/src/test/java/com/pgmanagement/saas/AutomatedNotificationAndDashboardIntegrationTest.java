@@ -1,6 +1,9 @@
 package com.pgmanagement.saas;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.pgmanagement.saas.modules.invoice.entity.BillingJobRun;
+import com.pgmanagement.saas.modules.invoice.repository.BillingJobRunRepository;
+import com.pgmanagement.saas.modules.invoice.service.RentAutomationService;
 import com.pgmanagement.saas.modules.notification.repository.NotificationRepository;
 import com.pgmanagement.saas.modules.notification.service.AutomatedNotificationService;
 import com.pgmanagement.saas.modules.owner.entity.GatewayKycStatus;
@@ -53,6 +56,12 @@ class AutomatedNotificationAndDashboardIntegrationTest extends AbstractIntegrati
 
     @Autowired
     private AutomatedNotificationService automatedNotificationService;
+
+    @Autowired
+    private RentAutomationService rentAutomationService;
+
+    @Autowired
+    private BillingJobRunRepository billingJobRunRepository;
 
     @Autowired
     private NotificationRepository notificationRepository;
@@ -327,6 +336,75 @@ class AutomatedNotificationAndDashboardIntegrationTest extends AbstractIntegrati
                 .findAllByRecipientIdOrderByCreatedAtDesc(UUID.fromString(owner2.userId()))
                 .stream()
                 .anyMatch(n -> "OWNER_EXCEPTION_PAYMENT_FAILED".equals(n.getTargetType())));
+    }
+
+    @Test
+    void automatedBillingStatusIsOwnerIsolatedBlocksResidentsAndSanitizesFailures() throws Exception {
+        AuthSession owner1 = authenticateAllowlistedOwnerOne();
+        AuthSession owner2 = authenticateAllowlistedOwnerTwo();
+
+        String prop1 = createProperty(owner1, "Telemetry PG 1", "Bengaluru", 1, 2, 300);
+        String room1 = createRoom(owner1, prop1, "101", 1, "SINGLE", 10000);
+        String bed1 = addBed(owner1, room1, "101-A");
+        JsonNode res1 = onboardResident(owner1, "+919844000081", "Tenant One");
+        createBooking(owner1, res1.path("userId").asText(), bed1, 10000);
+        AuthSession res1Session = authenticateWithFirebase("uid-t1", "+919844000081", null, null, null);
+
+        String prop2 = createProperty(owner2, "Telemetry PG 2", "Pune", 1, 2, 0);
+        String room2 = createRoom(owner2, prop2, "201", 2, "SINGLE", 9000);
+        String bed2 = addBed(owner2, room2, "201-A");
+        JsonNode res2 = onboardResident(owner2, "+919844000082", "Tenant Two");
+        createBooking(owner2, res2.path("userId").asText(), bed2, 9000);
+
+        // Residents cannot access /owners/dashboard
+        mockMvc.perform(get("/owners/dashboard")
+                        .header("Authorization", "Bearer " + res1Session.accessToken()))
+                .andExpect(status().isForbidden());
+
+        // Trigger automated monthly cycle for next month so both owners get 1 automated invoice in the SAME BillingJobRun
+        LocalDate futureMonth = LocalDate.now(INDIA_ZONE).plusMonths(1).withDayOfMonth(1);
+        rentAutomationService.runAutomatedBillingCycle("SCHEDULER", futureMonth);
+
+        MvcResult o1Dash = mockMvc.perform(get("/owners/dashboard")
+                        .header("Authorization", "Bearer " + owner1.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.automatedBillingStatus.triggerSource", is("SCHEDULER")))
+                .andExpect(jsonPath("$.data.automatedBillingStatus.status", is("SUCCESS")))
+                .andExpect(jsonPath("$.data.automatedBillingStatus.invoicesGeneratedCount", is(1)))
+                .andExpect(jsonPath("$.data.automatedBillingStatus.lateFeesAppliedCount", is(0)))
+                .andReturn();
+        assertFalse(extractData(o1Dash).path("automatedBillingStatus").path("lastRunAt").asText().isBlank());
+
+        // Even though the global BillingJobRun created 2 invoices total (1 per owner), Owner 2 only sees 1 (own tenant)
+        mockMvc.perform(get("/owners/dashboard")
+                        .header("Authorization", "Bearer " + owner2.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.automatedBillingStatus.triggerSource", is("SCHEDULER")))
+                .andExpect(jsonPath("$.data.automatedBillingStatus.status", is("SUCCESS")))
+                .andExpect(jsonPath("$.data.automatedBillingStatus.invoicesGeneratedCount", is(1)))
+                .andExpect(jsonPath("$.data.automatedBillingStatus.lateFeesAppliedCount", is(0)));
+
+        // Persist a FAILED BillingJobRun containing a UUID and verify failureMessage is sanitized & exposed cleanly
+        String leakedUuid = "11111111-2222-3333-4444-555555555555";
+        billingJobRunRepository.save(BillingJobRun.builder()
+                .jobName("AUTOMATED_RENT_BILLING")
+                .triggerSource("SCHEDULER")
+                .billingMonth(futureMonth)
+                .status("FAILED")
+                .errorMessage("Database lock timeout for booking " + leakedUuid)
+                .startedAt(Instant.now().plusSeconds(5))
+                .completedAt(Instant.now().plusSeconds(6))
+                .build());
+
+        MvcResult failedDash = mockMvc.perform(get("/owners/dashboard")
+                        .header("Authorization", "Bearer " + owner1.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.automatedBillingStatus.status", is("FAILED")))
+                .andExpect(jsonPath("$.data.automatedBillingStatus.invoicesGeneratedCount", is(0)))
+                .andReturn();
+        String msg = extractData(failedDash).path("automatedBillingStatus").path("failureMessage").asText();
+        assertFalse(msg.contains(leakedUuid));
+        assertTrue(msg.contains("[id]"));
     }
 
     private String createManualInvoice(AuthSession owner, String bookingId, LocalDate billingMonth, LocalDate dueDate)

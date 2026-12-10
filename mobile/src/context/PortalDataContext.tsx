@@ -31,10 +31,12 @@ import {
   InvoiceItem,
   MonthlyGenerationResult,
   NotificationItem,
+  NotificationPreferences,
   OwnerDashboardStats,
   OwnerGatewayStatus,
   OwnerProfile,
   PagedResponse,
+  PaymentDocumentItem,
   PaymentMethod,
   PaymentReceiptData,
   PaymentRecordItem,
@@ -297,7 +299,12 @@ interface PortalDataContextValue {
   // Direct Payment Verification, Filtered Ledger, Notifications & Rent Revisions
   notifications: NotificationItem[];
   unreadNotificationsCount: number;
+  notificationPreferences: NotificationPreferences | null;
   fetchNotifications: () => Promise<NotificationItem[]>;
+  fetchNotificationPreferences: () => Promise<NotificationPreferences | null>;
+  updateNotificationPreferences: (
+    payload: Parameters<typeof pgApi.updateNotificationPreferences>[0]
+  ) => Promise<NotificationPreferences>;
   markNotificationRead: (notificationId: string) => Promise<NotificationItem>;
   markAllNotificationsRead: () => Promise<number>;
   paymentSubmissions: PaymentSubmissionItem[];
@@ -325,8 +332,11 @@ interface PortalDataContextValue {
 
   // Easebuzz Gateway Orders, Refunds, Reconciliation & Multi-Owner Slices Status
   gatewayOrders: GatewayPaymentOrder[];
+  paymentDocuments: PaymentDocumentItem[];
   ownerGatewayStatus: OwnerGatewayStatus | null;
   fetchGatewayOrders: () => Promise<GatewayPaymentOrder[]>;
+  fetchPaymentDocuments: () => Promise<PaymentDocumentItem[]>;
+  retryPendingDocuments: () => Promise<number>;
   getGatewayPaymentSummary: (invoiceId: string) => Promise<GatewayPaymentSummary>;
   createGatewayOrder: (payload: {
     invoiceId: string;
@@ -403,10 +413,13 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   const [activeReceipt, setActiveReceipt] = useState<PaymentReceiptData | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+  const [notificationPreferences, setNotificationPreferences] =
+    useState<NotificationPreferences | null>(null);
   const [paymentSubmissions, setPaymentSubmissions] = useState<PaymentSubmissionItem[]>([]);
   const [rentLedger, setRentLedger] = useState<RentLedgerEntry[]>([]);
   const [rentRevisions, setRentRevisions] = useState<RentRevisionItem[]>([]);
   const [gatewayOrders, setGatewayOrders] = useState<GatewayPaymentOrder[]>([]);
+  const [paymentDocuments, setPaymentDocuments] = useState<PaymentDocumentItem[]>([]);
   const [ownerGatewayStatus, setOwnerGatewayStatus] = useState<OwnerGatewayStatus | null>(null);
 
   const clearError = useCallback(() => setError(null), []);
@@ -488,6 +501,15 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     return list;
   }, []);
 
+  const fetchPaymentDocuments = useCallback(async (): Promise<PaymentDocumentItem[]> => {
+    const epoch = sessionEpochRef.current;
+    const items = await pgApi.listPaymentDocuments();
+    const list = Array.isArray(items) ? items : [];
+    if (sessionEpochRef.current !== epoch) return list;
+    setPaymentDocuments(list);
+    return list;
+  }, []);
+
   const fetchOwnerGatewayStatus = useCallback(async (): Promise<OwnerGatewayStatus | null> => {
     if (user?.role !== 'OWNER') return null;
     const epoch = sessionEpochRef.current;
@@ -499,6 +521,18 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     }
     return null;
   }, [user?.role]);
+
+  const fetchNotificationPreferences =
+    useCallback(async (): Promise<NotificationPreferences | null> => {
+      const epoch = sessionEpochRef.current;
+      const pref = await pgApi.getNotificationPreferences();
+      if (sessionEpochRef.current !== epoch) return null;
+      if (pref && typeof pref.userId === 'string') {
+        setNotificationPreferences(pref);
+        return pref;
+      }
+      return null;
+    }, []);
 
   const refreshDashboard = useCallback(async () => {
     if (user?.role !== 'OWNER') return;
@@ -764,10 +798,12 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     setActiveReceipt(null);
     setNotifications([]);
     setUnreadNotificationsCount(0);
+    setNotificationPreferences(null);
     setPaymentSubmissions([]);
     setRentLedger([]);
     setRentRevisions([]);
     setGatewayOrders([]);
+    setPaymentDocuments([]);
     setOwnerGatewayStatus(null);
     setError(null);
   }, []);
@@ -841,7 +877,9 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
                   () => fetchRentLedger(),
                   () => fetchRentRevisions(),
                   () => fetchGatewayOrders(),
+                  () => fetchPaymentDocuments(),
                   () => fetchOwnerGatewayStatus(),
+                  () => fetchNotificationPreferences(),
                 ],
               ]
             : [
@@ -854,6 +892,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
                 [
                   () => fetchPayments({ page: 0 }),
                   () => fetchGatewayOrders(),
+                  () => fetchPaymentDocuments(),
                   () => fetchComplaints({ page: 0 }),
                   () => fetchAnnouncements({ page: 0 }),
                   () => fetchRentRevisions(),
@@ -907,7 +946,9 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       fetchRentLedger,
       fetchRentRevisions,
       fetchGatewayOrders,
+      fetchPaymentDocuments,
       fetchOwnerGatewayStatus,
+      fetchNotificationPreferences,
     ]
   );
 
@@ -1428,6 +1469,26 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     [runMutation]
   );
 
+  const updateNotificationPreferences = useCallback(
+    async (payload: Parameters<typeof pgApi.updateNotificationPreferences>[0]) =>
+      runMutation(async () => {
+        const updated = await pgApi.updateNotificationPreferences(payload);
+        setNotificationPreferences(updated);
+        return updated;
+      }, false),
+    [runMutation]
+  );
+
+  const retryPendingDocuments = useCallback(
+    async () =>
+      runMutation(async () => {
+        const res = await pgApi.retryPendingDocuments();
+        await Promise.allSettled([fetchPaymentDocuments(), refreshDashboard()]);
+        return res?.recoveredCount ?? 0;
+      }, false),
+    [runMutation, fetchPaymentDocuments, refreshDashboard]
+  );
+
   return (
     <PortalDataContext.Provider
       value={{
@@ -1508,7 +1569,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         clearActiveReceipt,
         notifications,
         unreadNotificationsCount,
+        notificationPreferences,
         fetchNotifications,
+        fetchNotificationPreferences,
+        updateNotificationPreferences,
         markNotificationRead,
         markAllNotificationsRead,
         paymentSubmissions,
@@ -1524,8 +1588,11 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         proposeRentRevision,
         respondRentRevision,
         gatewayOrders,
+        paymentDocuments,
         ownerGatewayStatus,
         fetchGatewayOrders,
+        fetchPaymentDocuments,
+        retryPendingDocuments,
         getGatewayPaymentSummary,
         createGatewayOrder,
         notifyGatewayOrderReturn,

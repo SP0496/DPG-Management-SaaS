@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { AppButton } from '../../components/AppButton';
@@ -12,6 +12,8 @@ import { AuthStackParamList } from '../../navigation/AuthNavigator';
 import { COLORS } from '../../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { isValidIndianMobile } from '../../utils/validation';
+
+const GRIHASUTRA_LOGO = require('../../../assets/grihasutra-logo.png');
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'MobileLogin'>;
 
@@ -45,10 +47,21 @@ export const MobileLoginScreen: React.FC<Props> = ({ navigation }) => {
   return (
     <AppScreen edges={['top', 'bottom', 'left', 'right']}>
       <View style={styles.brandHeader}>
-        <View style={styles.logoMark}>
-          <Ionicons name="business" size={28} color={COLORS.iceBlue} />
+        <View style={styles.logoCardRow}>
+          <View style={styles.logoMark}>
+            <Image
+              source={GRIHASUTRA_LOGO}
+              style={styles.logoImage}
+              resizeMode="cover"
+              accessibilityLabel="GrihaSutra logo"
+              testID="login-brand-logo"
+            />
+          </View>
+          <View style={styles.brandTitleBlock}>
+            <Text style={TYPOGRAPHY.h1}>GrihaSutra</Text>
+            <Text style={styles.tagline}>Manage your PG, effortlessly</Text>
+          </View>
         </View>
-        <Text style={TYPOGRAPHY.h1}>DPG Manager</Text>
         <Text style={styles.subtitle}>
           Sign in securely with your +91 mobile number via SMS OTP. Your Owner or Resident
           workspace opens automatically from your verified account.
@@ -130,14 +143,31 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
     gap: SPACING.sm,
   },
-  logoMark: {
-    width: 56,
-    height: 56,
-    borderRadius: RADII.lg,
-    backgroundColor: COLORS.midnightNavy,
+  logoCardRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: SPACING.md,
     marginBottom: SPACING.xs,
+  },
+  logoMark: {
+    width: 72,
+    height: 72,
+    borderRadius: RADII.lg,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.navyBorder,
+  },
+  logoImage: {
+    width: '100%',
+    height: '100%',
+  },
+  brandTitleBlock: {
+    flex: 1,
+    gap: 2,
+  },
+  tagline: {
+    ...TYPOGRAPHY.bodyMedium,
+    color: COLORS.midnightNavyMuted,
   },
   subtitle: {
     ...TYPOGRAPHY.body,

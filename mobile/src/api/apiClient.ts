@@ -57,7 +57,7 @@ async function fetchWithTimeout(
       reject(
         new ApiClientError(
           0,
-          'Request timed out while reaching the PG management server. Please try again.'
+          'Request timed out while reaching the GrihaSutra server. Please try again.'
         )
       );
     }, Math.max(1, timeoutMs));
@@ -78,10 +78,10 @@ async function fetchWithTimeout(
     if (timedOut || (error instanceof Error && error.name === 'AbortError')) {
       throw new ApiClientError(
         0,
-        'Request timed out while reaching the PG management server. Please try again.'
+        'Request timed out while reaching the GrihaSutra server. Please try again.'
       );
     }
-    throw new ApiClientError(0, 'Unable to reach PG management server. Verify your connection.');
+    throw new ApiClientError(0, 'Unable to reach GrihaSutra server. Verify your connection.');
   } finally {
     if (timer !== undefined) {
       clearTimeout(timer);

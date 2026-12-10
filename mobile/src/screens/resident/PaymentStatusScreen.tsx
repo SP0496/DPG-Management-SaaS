@@ -16,7 +16,12 @@ import { COLORS } from '../../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { GatewayPaymentOrder, PaymentReceiptData } from '../../types/domain';
 import { formatDateShort, formatINR } from '../../utils/displayFormatters';
-import { downloadAndReportReceiptPdf } from '../../utils/pdfDownloader';
+import {
+  downloadAndReportInvoicePdf,
+  downloadAndReportReceiptPdf,
+  formatPdfActionFeedback,
+  PdfAction,
+} from '../../utils/pdfDownloader';
 
 const MAX_POLL_ATTEMPTS = 20;
 
@@ -81,18 +86,38 @@ export const PaymentStatusScreen: React.FC = () => {
     }
   };
 
-  const handleDownloadPdf = async () => {
-    if (!order) return;
+  const handleReceiptPdfAction = async (action: PdfAction) => {
+    if (!order || order.status !== 'SUCCESS') return;
     setBusyReceipt(true);
     setError(null);
     try {
       const res = await downloadAndReportReceiptPdf({
         gatewayOrderId: order.id,
         receiptNumber: order.receiptNumber || order.merchantTxnId,
+        inline: action === 'VIEW',
+        action,
       });
-      setReceiptFeedback(`Official rent receipt PDF ready (${res.filename}).`);
+      setReceiptFeedback(formatPdfActionFeedback('receipt', res));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not download receipt PDF.');
+      setError(err instanceof Error ? err.message : 'Could not process receipt PDF.');
+    } finally {
+      setBusyReceipt(false);
+    }
+  };
+
+  const handleInvoicePdfAction = async (action: PdfAction) => {
+    if (!order || order.status !== 'SUCCESS') return;
+    setBusyReceipt(true);
+    setError(null);
+    try {
+      const res = await downloadAndReportInvoicePdf(order.invoiceId, order.invoiceNumber, {
+        gatewayOrderId: order.id,
+        inline: action === 'VIEW',
+        action,
+      });
+      setReceiptFeedback(formatPdfActionFeedback('invoice', res));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not process invoice PDF.');
     } finally {
       setBusyReceipt(false);
     }
@@ -101,13 +126,13 @@ export const PaymentStatusScreen: React.FC = () => {
   const handleShareReceiptText = async () => {
     if (!order) return;
     await Share.share({
-      title: `StayLedger Rent Receipt ${order.receiptNumber || order.merchantTxnId}`,
+      title: `GrihaSutra Rent Receipt ${order.receiptNumber || order.merchantTxnId}`,
       message: `Payment Received: ${formatINR(order.amount)} for ${order.propertyName} (Room ${order.roomNumber}). Txn: ${order.providerPaymentId || order.merchantTxnId}. Receipt: ${order.receiptNumber || '-'}`,
     }).catch(() => undefined);
   };
 
   if (!order && polling) {
-    return <LoadingView fullscreen message="Verifying payment status with StayLedger..." />;
+    return <LoadingView fullscreen message="Verifying payment status with GrihaSutra..." />;
   }
 
   const status = order?.status ?? 'PROCESSING';
@@ -132,7 +157,7 @@ export const PaymentStatusScreen: React.FC = () => {
               Processing Payment
             </Text>
             <Text style={styles.centerSub}>
-              Waiting for authoritative Easebuzz & bank confirmation. StayLedger never marks a payment successful until verified by the backend.
+              Waiting for authoritative Easebuzz & bank confirmation. GrihaSutra never marks a payment successful until verified by the backend.
             </Text>
             <StatusBadge label={status} tone="accent" />
           </View>
@@ -224,10 +249,63 @@ export const PaymentStatusScreen: React.FC = () => {
               style={styles.flexBtn}
             />
             <AppButton
-              label="Download / Share PDF"
-              onPress={handleDownloadPdf}
+              label="Download Payment Receipt"
+              onPress={() => void handleReceiptPdfAction('DOWNLOAD')}
               loading={busyReceipt}
               testID="gateway-download-receipt-button"
+              style={styles.flexBtn}
+            />
+          </View>
+          <View style={styles.actionRow}>
+            <AppButton
+              label="Share Receipt PDF"
+              variant="secondary"
+              onPress={() => void handleReceiptPdfAction('SHARE')}
+              loading={busyReceipt}
+              testID="gateway-share-receipt-button"
+              style={styles.flexBtn}
+            />
+            <AppButton
+              label="Print Receipt PDF"
+              variant="secondary"
+              onPress={() => void handleReceiptPdfAction('PRINT')}
+              loading={busyReceipt}
+              testID="gateway-print-receipt-button"
+              style={styles.flexBtn}
+            />
+          </View>
+          <View style={styles.actionRow}>
+            <AppButton
+              label="View Invoice"
+              variant="secondary"
+              onPress={() => void handleInvoicePdfAction('VIEW')}
+              loading={busyReceipt}
+              testID="gateway-view-invoice-button"
+              style={styles.flexBtn}
+            />
+            <AppButton
+              label="Download Invoice"
+              onPress={() => void handleInvoicePdfAction('DOWNLOAD')}
+              loading={busyReceipt}
+              testID="gateway-download-invoice-button"
+              style={styles.flexBtn}
+            />
+          </View>
+          <View style={styles.actionRow}>
+            <AppButton
+              label="Share Invoice PDF"
+              variant="secondary"
+              onPress={() => void handleInvoicePdfAction('SHARE')}
+              loading={busyReceipt}
+              testID="gateway-share-invoice-button"
+              style={styles.flexBtn}
+            />
+            <AppButton
+              label="Print Invoice PDF"
+              variant="secondary"
+              onPress={() => void handleInvoicePdfAction('PRINT')}
+              loading={busyReceipt}
+              testID="gateway-print-invoice-button"
               style={styles.flexBtn}
             />
           </View>

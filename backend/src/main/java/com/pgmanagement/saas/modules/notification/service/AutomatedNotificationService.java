@@ -196,7 +196,7 @@ public class AutomatedNotificationService {
                             null,
                             "Rent Invoice Overdue",
                             "Rent obligation " + invoice.getInvoiceNumber() + " (" + amountFormatted
-                                    + ") for " + propertyName + " is overdue. Please complete payment via StayLedger.",
+                                    + ") for " + propertyName + " is overdue. Please complete payment via GrihaSutra.",
                             NotificationType.INVOICE,
                             invoice.getId(),
                             "RENT_OVERDUE",

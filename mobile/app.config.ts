@@ -18,7 +18,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   return {
     ...config,
-    name: config.name ?? 'PG Management',
+    name: config.name ?? 'GrihaSutra',
     slug: config.slug ?? 'pg-management-mobile',
     plugins,
     android: {

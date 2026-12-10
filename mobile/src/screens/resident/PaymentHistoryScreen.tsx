@@ -12,9 +12,15 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { usePortalData } from '../../context/PortalDataContext';
 import { COLORS } from '../../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
-import { PaymentReceiptData } from '../../types/domain';
+import { PaymentDocumentItem, PaymentReceiptData } from '../../types/domain';
 import { formatDateShort, formatINR } from '../../utils/displayFormatters';
-import { downloadAndReportReceiptPdf } from '../../utils/pdfDownloader';
+import {
+  downloadAndReportInvoicePdf,
+  downloadAndReportPaymentDocument,
+  downloadAndReportReceiptPdf,
+  formatPdfActionFeedback,
+  PdfAction,
+} from '../../utils/pdfDownloader';
 
 export const PaymentHistoryScreen: React.FC = () => {
   const {
@@ -22,6 +28,7 @@ export const PaymentHistoryScreen: React.FC = () => {
     paymentsMeta,
     paymentSubmissions,
     gatewayOrders,
+    paymentDocuments,
     activeReceipt,
     loading,
     refreshing,
@@ -65,22 +72,81 @@ export const PaymentHistoryScreen: React.FC = () => {
     }
   };
 
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
   const handleDownloadPdf = async (params: {
     id: string;
     paymentId?: string;
     submissionId?: string;
     gatewayOrderId?: string;
     receiptNumber: string;
+    inline?: boolean;
+    action?: PdfAction;
   }) => {
     setBusyPaymentId(params.id);
+    setPdfError(null);
     try {
       const res = await downloadAndReportReceiptPdf({
         paymentId: params.paymentId,
         submissionId: params.submissionId,
         gatewayOrderId: params.gatewayOrderId,
         receiptNumber: params.receiptNumber,
+        inline: params.inline,
+        action: params.action,
       });
-      setReceiptActionNote(`Official receipt PDF downloaded: ${res.filename}.`);
+      setReceiptActionNote(formatPdfActionFeedback('receipt', res));
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : 'Unable to process receipt PDF.');
+    } finally {
+      setBusyPaymentId(null);
+    }
+  };
+
+  const handleInvoicePdf = async (params: {
+    id: string;
+    invoiceId: string;
+    invoiceNumber: string;
+    gatewayOrderId?: string;
+    submissionId?: string;
+    paymentId?: string;
+    inline?: boolean;
+    action?: PdfAction;
+  }) => {
+    setBusyPaymentId(params.id);
+    setPdfError(null);
+    try {
+      const res = await downloadAndReportInvoicePdf(params.invoiceId, params.invoiceNumber, {
+        gatewayOrderId: params.gatewayOrderId,
+        submissionId: params.submissionId,
+        paymentId: params.paymentId,
+        inline: params.inline,
+        action: params.action,
+      });
+      setReceiptActionNote(formatPdfActionFeedback('invoice', res));
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : 'Unable to process invoice PDF.');
+    } finally {
+      setBusyPaymentId(null);
+    }
+  };
+
+  const handleStoredDocumentPdf = async (doc: PaymentDocumentItem, action: PdfAction) => {
+    const busyKey = `doc-${action.toLowerCase()}-${doc.id}`;
+    setBusyPaymentId(busyKey);
+    setPdfError(null);
+    try {
+      const res = await downloadAndReportPaymentDocument(doc, {
+        inline: action === 'VIEW',
+        action,
+      });
+      setReceiptActionNote(
+        formatPdfActionFeedback(
+          doc.documentType === 'INVOICE_PDF' ? 'invoice' : 'receipt',
+          res
+        )
+      );
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : 'Unable to process payment PDF document.');
     } finally {
       setBusyPaymentId(null);
     }
@@ -94,7 +160,16 @@ export const PaymentHistoryScreen: React.FC = () => {
     <AppScreen refreshing={refreshing} onRefresh={refreshAll}>
       <SectionHeader title="Payment History & Verified Receipts" />
 
-      {error ? <ErrorBanner message={error} onRetry={refreshAll} onDismiss={clearError} /> : null}
+      {error || pdfError ? (
+        <ErrorBanner
+          message={pdfError || error || ''}
+          onRetry={refreshAll}
+          onDismiss={() => {
+            setPdfError(null);
+            clearError();
+          }}
+        />
+      ) : null}
       {receiptActionNote ? (
         <AppCard highlighted>
           <Text style={TYPOGRAPHY.bodyMedium}>{receiptActionNote}</Text>
@@ -136,18 +211,71 @@ export const PaymentHistoryScreen: React.FC = () => {
                 {ord.providerPaymentId ? ` | Ref: ${ord.providerPaymentId}` : ''}
               </Text>
               {ord.status === 'SUCCESS' ? (
-                <AppButton
-                  label="Download Receipt PDF"
-                  onPress={() =>
-                    handleDownloadPdf({
-                      id: `gw-${ord.id}`,
-                      gatewayOrderId: ord.id,
-                      receiptNumber: ord.receiptNumber || ord.merchantTxnId,
-                    })
-                  }
-                  loading={busyPaymentId === `gw-${ord.id}`}
-                  testID={`history-gateway-pdf-${ord.id}`}
-                />
+                <>
+                  <View style={styles.actionRow}>
+                    <AppButton
+                      label="View Invoice"
+                      variant="secondary"
+                      onPress={() =>
+                        handleInvoicePdf({
+                          id: `gw-view-inv-${ord.id}`,
+                          invoiceId: ord.invoiceId,
+                          invoiceNumber: ord.invoiceNumber,
+                          gatewayOrderId: ord.id,
+                          inline: true,
+                        })
+                      }
+                      loading={busyPaymentId === `gw-view-inv-${ord.id}`}
+                      testID={`history-gateway-view-invoice-${ord.id}`}
+                      style={styles.flexBtn}
+                    />
+                    <AppButton
+                      label="Download Invoice"
+                      onPress={() =>
+                        handleInvoicePdf({
+                          id: `gw-dl-inv-${ord.id}`,
+                          invoiceId: ord.invoiceId,
+                          invoiceNumber: ord.invoiceNumber,
+                          gatewayOrderId: ord.id,
+                          inline: false,
+                        })
+                      }
+                      loading={busyPaymentId === `gw-dl-inv-${ord.id}`}
+                      testID={`history-gateway-invoice-pdf-${ord.id}`}
+                      style={styles.flexBtn}
+                    />
+                  </View>
+                  <View style={styles.actionRow}>
+                    <AppButton
+                      label="View Payment Receipt"
+                      variant="secondary"
+                      onPress={() =>
+                        handleDownloadPdf({
+                          id: `gw-view-${ord.id}`,
+                          gatewayOrderId: ord.id,
+                          receiptNumber: ord.receiptNumber || ord.merchantTxnId,
+                          inline: true,
+                        })
+                      }
+                      loading={busyPaymentId === `gw-view-${ord.id}`}
+                      testID={`history-gateway-view-receipt-${ord.id}`}
+                      style={styles.flexBtn}
+                    />
+                    <AppButton
+                      label="Download Receipt PDF"
+                      onPress={() =>
+                        handleDownloadPdf({
+                          id: `gw-${ord.id}`,
+                          gatewayOrderId: ord.id,
+                          receiptNumber: ord.receiptNumber || ord.merchantTxnId,
+                        })
+                      }
+                      loading={busyPaymentId === `gw-${ord.id}`}
+                      testID={`history-gateway-pdf-${ord.id}`}
+                      style={styles.flexBtn}
+                    />
+                  </View>
+                </>
               ) : null}
             </AppCard>
           ))}
@@ -175,18 +303,53 @@ export const PaymentHistoryScreen: React.FC = () => {
                 Submitted: {formatDateShort(sub.submittedAt)} | Method: {sub.paymentMethod}
               </Text>
               {sub.status === 'CONFIRMED' ? (
-                <AppButton
-                  label="Download Receipt PDF"
-                  onPress={() =>
-                    handleDownloadPdf({
-                      id: sub.id,
-                      submissionId: sub.id,
-                      receiptNumber: sub.receiptNumber || sub.utrReference,
-                    })
-                  }
-                  loading={busyPaymentId === sub.id}
-                  testID={`history-submission-pdf-${sub.id}`}
-                />
+                <>
+                  <View style={styles.actionRow}>
+                    <AppButton
+                      label="View Invoice"
+                      variant="secondary"
+                      onPress={() =>
+                        handleInvoicePdf({
+                          id: `sub-view-inv-${sub.id}`,
+                          invoiceId: sub.invoiceId,
+                          invoiceNumber: sub.invoiceNumber,
+                          submissionId: sub.id,
+                          inline: true,
+                        })
+                      }
+                      loading={busyPaymentId === `sub-view-inv-${sub.id}`}
+                      testID={`history-submission-view-invoice-${sub.id}`}
+                      style={styles.flexBtn}
+                    />
+                    <AppButton
+                      label="Download Invoice"
+                      onPress={() =>
+                        handleInvoicePdf({
+                          id: `sub-dl-inv-${sub.id}`,
+                          invoiceId: sub.invoiceId,
+                          invoiceNumber: sub.invoiceNumber,
+                          submissionId: sub.id,
+                          inline: false,
+                        })
+                      }
+                      loading={busyPaymentId === `sub-dl-inv-${sub.id}`}
+                      testID={`history-submission-invoice-pdf-${sub.id}`}
+                      style={styles.flexBtn}
+                    />
+                  </View>
+                  <AppButton
+                    label="Download Receipt PDF"
+                    onPress={() =>
+                      handleDownloadPdf({
+                        id: sub.id,
+                        submissionId: sub.id,
+                        receiptNumber: sub.receiptNumber || sub.utrReference,
+                      })
+                    }
+                    loading={busyPaymentId === sub.id}
+                    testID={`history-submission-pdf-${sub.id}`}
+                  />
+                </>
               ) : sub.status === 'REJECTED' ? (
                 <Text style={TYPOGRAPHY.body}>
                   Rejected: {sub.rejectionReason || 'Not matched with owner bank statement'}
@@ -196,6 +359,69 @@ export const PaymentHistoryScreen: React.FC = () => {
                   Awaiting PG owner bank statement confirmation.
                 </Text>
               )}
+            </AppCard>
+          ))}
+        </>
+      ) : null}
+
+      {paymentDocuments.length > 0 ? (
+        <>
+          <SectionHeader title="Official Documents (Invoices & Receipts)" />
+          {paymentDocuments.map((doc) => (
+            <AppCard key={doc.id} style={styles.card}>
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <Text style={TYPOGRAPHY.h3}>{doc.documentNumber}</Text>
+                  <Text style={TYPOGRAPHY.caption}>
+                    {doc.documentType === 'INVOICE_PDF' ? 'Paid Rent Invoice PDF' : 'Payment Receipt PDF'} •{' '}
+                    {Math.max(1, Math.round(doc.sizeBytes / 1024))} KB
+                  </Text>
+                </View>
+                <StatusBadge
+                  label={doc.documentType === 'INVOICE_PDF' ? 'INVOICE' : 'RECEIPT'}
+                  tone="navy"
+                />
+              </View>
+              <Text style={TYPOGRAPHY.caption}>
+                Generated: {formatDateShort(doc.generatedAt)} • {doc.filename}
+              </Text>
+              <View style={styles.actionRow}>
+                <AppButton
+                  label={doc.documentType === 'INVOICE_PDF' ? 'View Invoice' : 'View Payment Receipt'}
+                  variant="secondary"
+                  onPress={() => void handleStoredDocumentPdf(doc, 'VIEW')}
+                  loading={busyPaymentId === `doc-view-${doc.id}`}
+                  testID={`history-doc-view-${doc.id}`}
+                  style={styles.flexBtn}
+                />
+                <AppButton
+                  label={
+                    doc.documentType === 'INVOICE_PDF' ? 'Download Invoice' : 'Download Payment Receipt'
+                  }
+                  onPress={() => void handleStoredDocumentPdf(doc, 'DOWNLOAD')}
+                  loading={busyPaymentId === `doc-download-${doc.id}`}
+                  testID={`history-doc-download-${doc.id}`}
+                  style={styles.flexBtn}
+                />
+              </View>
+              <View style={styles.actionRow}>
+                <AppButton
+                  label="Share PDF"
+                  variant="secondary"
+                  onPress={() => void handleStoredDocumentPdf(doc, 'SHARE')}
+                  loading={busyPaymentId === `doc-share-${doc.id}`}
+                  testID={`history-doc-share-${doc.id}`}
+                  style={styles.flexBtn}
+                />
+                <AppButton
+                  label="Print PDF"
+                  variant="secondary"
+                  onPress={() => void handleStoredDocumentPdf(doc, 'PRINT')}
+                  loading={busyPaymentId === `doc-print-${doc.id}`}
+                  testID={`history-doc-print-${doc.id}`}
+                  style={styles.flexBtn}
+                />
+              </View>
             </AppCard>
           ))}
         </>
@@ -221,36 +447,107 @@ export const PaymentHistoryScreen: React.FC = () => {
             </Text>
             {pay.notes ? <Text style={TYPOGRAPHY.body}>{pay.notes}</Text> : null}
 
-            <View style={styles.actionRow}>
-              <AppButton
-                label="View Receipt"
-                variant="secondary"
-                onPress={() => handleViewReceipt(pay.id)}
-                loading={busyPaymentId === pay.id}
-                testID={`view-receipt-${pay.id}`}
-                style={styles.flexBtn}
-              />
-              <AppButton
-                label="Download Receipt"
-                onPress={() => handleDownloadReceipt(pay.id)}
-                loading={busyPaymentId === pay.id}
-                testID={`download-receipt-${pay.id}`}
-                style={styles.flexBtn}
-              />
-            </View>
-            <AppButton
-              label="Download Receipt PDF"
-              variant="secondary"
-              onPress={() =>
-                handleDownloadPdf({
-                  id: `pdf-${pay.id}`,
-                  paymentId: pay.id,
-                  receiptNumber: pay.referenceNumber || pay.id,
-                })
-              }
-              loading={busyPaymentId === `pdf-${pay.id}`}
-              testID={`download-receipt-pdf-${pay.id}`}
-            />
+            {pay.status === 'COMPLETED' ? (
+              <>
+                <View style={styles.actionRow}>
+                  <AppButton
+                    label="View Receipt"
+                    variant="secondary"
+                    onPress={() => handleViewReceipt(pay.id)}
+                    loading={busyPaymentId === pay.id}
+                    testID={`view-receipt-${pay.id}`}
+                    style={styles.flexBtn}
+                  />
+                  <AppButton
+                    label="Download Receipt"
+                    onPress={() => handleDownloadReceipt(pay.id)}
+                    loading={busyPaymentId === pay.id}
+                    testID={`download-receipt-${pay.id}`}
+                    style={styles.flexBtn}
+                  />
+                </View>
+                <View style={styles.actionRow}>
+                  <AppButton
+                    label="View Invoice"
+                    variant="secondary"
+                    onPress={() =>
+                      handleInvoicePdf({
+                        id: `inv-view-${pay.id}`,
+                        invoiceId: pay.invoiceId,
+                        invoiceNumber: pay.referenceNumber || pay.invoiceId,
+                        paymentId: pay.id,
+                        inline: true,
+                      })
+                    }
+                    loading={busyPaymentId === `inv-view-${pay.id}`}
+                    testID={`history-payment-view-invoice-${pay.id}`}
+                    style={styles.flexBtn}
+                  />
+                  <AppButton
+                    label="Download Invoice"
+                    onPress={() =>
+                      handleInvoicePdf({
+                        id: `inv-dl-${pay.id}`,
+                        invoiceId: pay.invoiceId,
+                        invoiceNumber: pay.referenceNumber || pay.invoiceId,
+                        paymentId: pay.id,
+                        inline: false,
+                      })
+                    }
+                    loading={busyPaymentId === `inv-dl-${pay.id}`}
+                    testID={`history-payment-download-invoice-${pay.id}`}
+                    style={styles.flexBtn}
+                  />
+                </View>
+                <View style={styles.actionRow}>
+                  <AppButton
+                    label="Download Receipt PDF"
+                    variant="secondary"
+                    onPress={() =>
+                      handleDownloadPdf({
+                        id: `pdf-${pay.id}`,
+                        paymentId: pay.id,
+                        receiptNumber: pay.referenceNumber || pay.id,
+                        action: 'DOWNLOAD',
+                      })
+                    }
+                    loading={busyPaymentId === `pdf-${pay.id}`}
+                    testID={`download-receipt-pdf-${pay.id}`}
+                    style={styles.flexBtn}
+                  />
+                  <AppButton
+                    label="Share PDF"
+                    variant="secondary"
+                    onPress={() =>
+                      handleDownloadPdf({
+                        id: `pdf-share-${pay.id}`,
+                        paymentId: pay.id,
+                        receiptNumber: pay.referenceNumber || pay.id,
+                        action: 'SHARE',
+                      })
+                    }
+                    loading={busyPaymentId === `pdf-share-${pay.id}`}
+                    testID={`share-receipt-pdf-${pay.id}`}
+                    style={styles.flexBtn}
+                  />
+                  <AppButton
+                    label="Print PDF"
+                    variant="secondary"
+                    onPress={() =>
+                      handleDownloadPdf({
+                        id: `pdf-print-${pay.id}`,
+                        paymentId: pay.id,
+                        receiptNumber: pay.referenceNumber || pay.id,
+                        action: 'PRINT',
+                      })
+                    }
+                    loading={busyPaymentId === `pdf-print-${pay.id}`}
+                    testID={`print-receipt-pdf-${pay.id}`}
+                    style={styles.flexBtn}
+                  />
+                </View>
+              </>
+            ) : null}
           </AppCard>
         ))
       )}

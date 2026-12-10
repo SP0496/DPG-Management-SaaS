@@ -58,6 +58,8 @@ public class OwnerDashboardResponse {
     @Builder.Default
     private List<OwnerGatewayExceptionItem> gatewayExceptions = Collections.emptyList();
 
+    private AutomatedBillingStatus automatedBillingStatus;
+
     @Data
     @Builder
     public static class UpcomingDueSummary {
@@ -102,5 +104,16 @@ public class OwnerDashboardResponse {
         private UUID invoiceId;
         private UUID residentId;
         private Instant detectedAt;
+    }
+
+    @Data
+    @Builder
+    public static class AutomatedBillingStatus {
+        private Instant lastRunAt;
+        private String triggerSource;
+        private String status;
+        private int invoicesGeneratedCount;
+        private int lateFeesAppliedCount;
+        private String failureMessage;
     }
 }

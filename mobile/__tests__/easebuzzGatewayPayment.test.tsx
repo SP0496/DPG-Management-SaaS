@@ -332,8 +332,11 @@ describe('Easebuzz Payment Gateway & Slices Multi-Owner Integration', () => {
           paidAt: '2026-12-10T10:00:10Z',
         });
       }
-      if (url.endsWith('/payments/gateway/orders/ord-1/receipt/pdf')) {
-        return pdfResponse('receipt-RCPT-GW-001.pdf');
+      if (url.includes('/payments/gateway/orders/ord-1/invoice/pdf')) {
+        return pdfResponse('GrihaSutra_Invoice_INV-DEC-201.pdf');
+      }
+      if (url.includes('/payments/gateway/orders/ord-1/receipt/pdf')) {
+        return pdfResponse('GrihaSutra_Receipt_RCPT-GW-001.pdf');
       }
       if (url.endsWith('/payments/gateway/orders')) {
         return jsonResponse([]);
@@ -350,10 +353,16 @@ describe('Easebuzz Payment Gateway & Slices Multi-Owner Integration', () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const screen = render(<App />);
 
-    // 1. Navigate to My Rent / Payments and tap Pay Rent
+    // 1. Navigate to My Rent / Payments: before payment, invoice/receipt PDF actions MUST NOT exist
     expect(await screen.findByText('Ananya Verma', {}, { timeout: 5000 })).toBeTruthy();
     fireEvent.press(screen.getByText('Payments'));
     expect(await screen.findByTestId('pay-rent-button', {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByTestId('summary-billing-period')).toBeTruthy();
+    expect(screen.getByTestId('rent-payment-status-label')).toBeTruthy();
+    expect(screen.queryByTestId('view-invoice-pdf-inv-1')).toBeNull();
+    expect(screen.queryByTestId('download-invoice-pdf-inv-1')).toBeNull();
+    expect(screen.queryByTestId('view-receipt-pdf-inv-1')).toBeNull();
+    expect(screen.queryByTestId('download-receipt-pdf-inv-1')).toBeNull();
     fireEvent.press(screen.getByTestId('pay-rent-button'));
 
     // 2. Locked Payment Summary screen (Step A)
@@ -378,26 +387,59 @@ describe('Easebuzz Payment Gateway & Slices Multi-Owner Integration', () => {
     expect(await screen.findByTestId('easebuzz-checkout-webview', {}, { timeout: 4000 })).toBeTruthy();
     fireEvent.press(screen.getByTestId('cancel-gateway-checkout-button'));
 
-    // 6. Initially shows Processing Payment (never premature success), then confirms on backend sync!
+    // 6. Initially shows Processing Payment (never premature success and NO invoice/receipt buttons), then confirms on backend sync!
     expect(await screen.findByTestId('payment-processing-title', {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByTestId('gateway-view-invoice-button')).toBeNull();
+    expect(screen.queryByTestId('gateway-download-invoice-button')).toBeNull();
+    expect(screen.queryByTestId('gateway-view-receipt-button')).toBeNull();
+    expect(screen.queryByTestId('gateway-download-receipt-button')).toBeNull();
     fireEvent.press(screen.getByTestId('check-payment-status-button'));
 
     expect(await screen.findByTestId('payment-received-title', {}, { timeout: 4000 })).toBeTruthy();
     expect(screen.getByText('EBZ_TXN_999')).toBeTruthy();
     expect(screen.getByText('RCPT-GW-001')).toBeTruthy();
 
-    // 7. View Receipt & Download Receipt PDF
+    // 7. View Receipt, Download Receipt PDF, View Invoice & Download Invoice PDF
     fireEvent.press(screen.getByTestId('gateway-view-receipt-button'));
     expect(await screen.findByText('OFFICIAL RENT RECEIPT', {}, { timeout: 4000 })).toBeTruthy();
     fireEvent.press(screen.getByText('Close'));
 
     fireEvent.press(screen.getByTestId('gateway-download-receipt-button'));
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/payments/gateway/orders/ord-1/receipt/pdf'),
-        expect.anything()
-      );
-    });
+    expect(
+      await screen.findByText(/Saved receipt PDF .*GrihaSutra_Receipt_RCPT-GW-001\.pdf/i, {}, { timeout: 4000 })
+    ).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/payments/gateway/orders/ord-1/receipt/pdf'),
+      expect.anything()
+    );
+
+    fireEvent.press(screen.getByTestId('gateway-view-invoice-button'));
+    expect(
+      await screen.findByText(/Opened invoice PDF GrihaSutra_Invoice_INV-DEC-201\.pdf/i, {}, { timeout: 4000 })
+    ).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/payments/gateway/orders/ord-1/invoice/pdf?inline=true'),
+      expect.anything()
+    );
+
+    fireEvent.press(screen.getByTestId('gateway-download-invoice-button'));
+    expect(
+      await screen.findByText(/Saved invoice PDF .*GrihaSutra_Invoice_INV-DEC-201\.pdf/i, {}, { timeout: 4000 })
+    ).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/payments/gateway/orders/ord-1/invoice/pdf'),
+      expect.anything()
+    );
+
+    fireEvent.press(screen.getByTestId('gateway-share-receipt-button'));
+    expect(
+      await screen.findByText(/Prepared receipt PDF .* for sharing/i, {}, { timeout: 4000 })
+    ).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('gateway-print-invoice-button'));
+    expect(
+      await screen.findByText(/Sent invoice PDF .* to Android Print/i, {}, { timeout: 4000 })
+    ).toBeTruthy();
   }, 15000);
 
   it('displays Easebuzz received payments, separate settlement status, and initiates refund in Owner portal', async () => {

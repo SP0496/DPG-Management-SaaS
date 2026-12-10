@@ -28,6 +28,32 @@ export function currentBillingMonthIso(): string {
   return `${year}-${month}-01`;
 }
 
+export function formatBillingPeriod(period: {
+  billingMonth?: string | null;
+  billingPeriodStart?: string | null;
+  billingPeriodEnd?: string | null;
+}): string {
+  if (period.billingPeriodStart && period.billingPeriodEnd) {
+    return `${formatDateShort(period.billingPeriodStart)} - ${formatDateShort(period.billingPeriodEnd)}`;
+  }
+  return formatDateShort(period.billingMonth);
+}
+
+export function getResidentRentStatusLabel(params: {
+  status?: string | null;
+  dueDate?: string | null;
+  overdueCount?: number;
+}): 'UPCOMING' | 'DUE' | 'OVERDUE' | 'PAID' | 'CANCELLED' {
+  if (params.status === 'PAID') return 'PAID';
+  if (params.status === 'CANCELLED') return 'CANCELLED';
+  if (params.status === 'OVERDUE' || (params.overdueCount ?? 0) > 0) return 'OVERDUE';
+  const dueIso = params.dueDate ? params.dueDate.slice(0, 10) : '';
+  const today = todayIsoDate();
+  if (dueIso && dueIso < today) return 'OVERDUE';
+  if (dueIso && dueIso > today) return 'UPCOMING';
+  return 'DUE';
+}
+
 /**
  * Normalizes backend property amenities from either a comma-separated string
  * (ResidentAssignedRoomResponse.propertyAmenities) or a string array into

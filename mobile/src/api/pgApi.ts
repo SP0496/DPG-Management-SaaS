@@ -21,10 +21,12 @@ import {
   InvoiceItem,
   MonthlyGenerationResult,
   NotificationItem,
+  NotificationPreferences,
   OwnerDashboardStats,
   OwnerGatewayStatus,
   OwnerProfile,
   PagedResponse,
+  PaymentDocumentItem,
   PaymentMethod,
   PaymentReceiptData,
   PaymentRecordItem,
@@ -296,19 +298,37 @@ export const pgApi = {
   deactivateAnnouncement: (announcementId: string) =>
     apiRequest<void>(`/announcements/${announcementId}/deactivate`, { method: 'PATCH' }),
 
-  // Payment Receipts & PDF Downloads
+  // Payment Receipts, Invoices & PDF Documents
   getPaymentReceipt: (paymentId: string) =>
     apiRequest<PaymentReceiptData>(`/payments/${paymentId}/receipt`),
   downloadPaymentReceiptHtml: (paymentId: string) =>
     apiTextRequest(`/payments/${paymentId}/receipt/download`),
-  downloadInvoicePdf: (invoiceId: string) =>
-    apiBlobRequest(`/invoices/${invoiceId}/pdf`),
-  downloadPaymentReceiptPdf: (paymentId: string) =>
-    apiBlobRequest(`/payments/${paymentId}/receipt/pdf`),
-  downloadSubmissionReceiptPdf: (submissionId: string) =>
-    apiBlobRequest(`/payments/submissions/${submissionId}/receipt/pdf`),
-  downloadGatewayOrderReceiptPdf: (orderId: string) =>
-    apiBlobRequest(`/payments/gateway/orders/${orderId}/receipt/pdf`),
+  downloadInvoicePdf: (invoiceId: string, inline = false) =>
+    apiBlobRequest(`/invoices/${invoiceId}/pdf${inline ? '?inline=true' : ''}`),
+  downloadPaymentInvoicePdf: (paymentId: string, inline = false) =>
+    apiBlobRequest(`/payments/${paymentId}/invoice/pdf${inline ? '?inline=true' : ''}`),
+  downloadPaymentReceiptPdf: (paymentId: string, inline = false) =>
+    apiBlobRequest(`/payments/${paymentId}/receipt/pdf${inline ? '?inline=true' : ''}`),
+  downloadSubmissionInvoicePdf: (submissionId: string, inline = false) =>
+    apiBlobRequest(`/payments/submissions/${submissionId}/invoice/pdf${inline ? '?inline=true' : ''}`),
+  downloadSubmissionReceiptPdf: (submissionId: string, inline = false) =>
+    apiBlobRequest(`/payments/submissions/${submissionId}/receipt/pdf${inline ? '?inline=true' : ''}`),
+  downloadGatewayOrderInvoicePdf: (orderId: string, inline = false) =>
+    apiBlobRequest(`/payments/gateway/orders/${orderId}/invoice/pdf${inline ? '?inline=true' : ''}`),
+  downloadGatewayOrderReceiptPdf: (orderId: string, inline = false) =>
+    apiBlobRequest(`/payments/gateway/orders/${orderId}/receipt/pdf${inline ? '?inline=true' : ''}`),
+  listPaymentDocuments: () =>
+    apiRequest<PaymentDocumentItem[]>('/payments/documents'),
+  listPaymentDocumentsForPayment: (paymentId: string) =>
+    apiRequest<PaymentDocumentItem[]>(`/payments/documents/by-payment/${paymentId}`),
+  listPaymentDocumentsForOrder: (orderId: string) =>
+    apiRequest<PaymentDocumentItem[]>(`/payments/documents/by-order/${orderId}`),
+  downloadPaymentDocumentPdf: (documentId: string, inline = false) =>
+    apiBlobRequest(`/payments/documents/${documentId}/pdf${inline ? '?inline=true' : ''}`),
+  retryPendingDocuments: () =>
+    apiRequest<{ recoveredCount: number }>('/payments/documents/retry-pending', {
+      method: 'POST',
+    }),
 
   // Easebuzz Gateway Checkout, Verification, Refunds & Slices Reconciliation
   getGatewayPaymentSummary: (invoiceId: string) =>
@@ -413,13 +433,26 @@ export const pgApi = {
     search?: string;
   }) => apiRequest<RentLedgerEntry[]>(`/payments/ledger${buildQueryString(params ?? {})}`),
 
-  // Notifications & FCM Device Tokens
+  // Notifications, Preferences & FCM Device Tokens
   listNotifications: () => apiRequest<NotificationItem[]>('/notifications'),
   getUnreadNotificationCount: () => apiRequest<number>('/notifications/unread-count'),
   markNotificationRead: (notificationId: string) =>
     apiRequest<NotificationItem>(`/notifications/${notificationId}/read`, { method: 'PATCH' }),
   markAllNotificationsRead: () =>
     apiRequest<number>('/notifications/read-all', { method: 'PATCH' }),
+  getNotificationPreferences: () =>
+    apiRequest<NotificationPreferences>('/notifications/preferences'),
+  updateNotificationPreferences: (payload: {
+    dueRemindersEnabled?: boolean;
+    overdueRemindersEnabled?: boolean;
+    paymentAlertsEnabled?: boolean;
+    ownerExceptionAlertsEnabled?: boolean;
+    overdueRepeatDays?: number;
+  }) =>
+    apiRequest<NotificationPreferences>('/notifications/preferences', {
+      method: 'PUT',
+      body: payload,
+    }),
   registerDeviceToken: (payload: { token: string; platform?: 'ANDROID' | 'IOS'; appVersion?: string }) =>
     apiRequest<void>('/notifications/device-tokens', { method: 'POST', body: payload }),
   deactivateDeviceToken: (token: string) =>

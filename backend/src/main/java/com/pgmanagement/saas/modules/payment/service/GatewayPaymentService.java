@@ -275,9 +275,9 @@ public class GatewayPaymentService {
 
         String customerEmail = (resident.getEmail() != null && !resident.getEmail().isBlank())
                 ? resident.getEmail().trim()
-                : ("resident." + resident.getId().toString().substring(0, 8) + "@stayledger.in");
+                : ("resident." + resident.getId().toString().substring(0, 8) + "@grihasutra.in");
         String customerPhone = normalizeIndianPhoneForGateway(resident.getPhone());
-        String productInfo = ("StayLedger Rent " + invoice.getInvoiceNumber()).replaceAll("[^a-zA-Z0-9 _-]", "");
+        String productInfo = ("GrihaSutra Rent " + invoice.getInvoiceNumber()).replaceAll("[^a-zA-Z0-9 _-]", "");
         String firstName = (resident.getFullName() != null && !resident.getFullName().isBlank())
                 ? resident.getFullName().trim().replaceAll("[^a-zA-Z0-9 ._-]", "")
                 : "Resident";

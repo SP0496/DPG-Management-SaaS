@@ -126,6 +126,8 @@ describe('Verified Direct Rent Payments, Notifications, PDF Downloads & Fixed Re
               bookingId: 'bk-9',
               invoiceNumber: 'INV-NOV-101',
               billingMonth: '2026-11-01',
+              billingPeriodStart: '2026-11-01',
+              billingPeriodEnd: '2026-11-30',
               baseRent: 12000,
               utilityCharges: 800,
               penaltyFee: 0,
@@ -136,17 +138,38 @@ describe('Verified Direct Rent Payments, Notifications, PDF Downloads & Fixed Re
               status: 'ISSUED',
               dueDate: '2026-11-05',
             },
+            {
+              id: 'inv-oct-1',
+              ownerId: 'owner-1',
+              propertyId: 'prop-9',
+              residentId: 'res-u9',
+              bookingId: 'bk-9',
+              invoiceNumber: 'INV-OCT-100',
+              billingMonth: '2026-10-01',
+              billingPeriodStart: '2026-10-01',
+              billingPeriodEnd: '2026-10-31',
+              baseRent: 12000,
+              utilityCharges: 0,
+              penaltyFee: 0,
+              totalAmount: 12000,
+              paidAmount: 12000,
+              balanceDue: 0,
+              currency: 'INR',
+              status: 'PAID',
+              dueDate: '2026-10-05',
+              paidAt: '2026-10-05T14:30:00Z',
+            },
           ],
           page: 0,
           size: 12,
-          totalElements: 1,
+          totalElements: 2,
           totalPages: 1,
           hasNext: false,
           hasPrevious: false,
         });
       }
-      if (url.endsWith('/invoices/inv-nov-1/pdf')) {
-        return pdfResponse('invoice-INV-NOV-101.pdf');
+      if (url.includes('/invoices/inv-oct-1/pdf') || url.includes('/payments/submissions/sub-confirmed-1/invoice/pdf')) {
+        return pdfResponse('GrihaSutra_Invoice_INV-OCT-100.pdf');
       }
       if (url.endsWith('/payments/resident/checkout-details/inv-nov-1')) {
         return jsonResponse({
@@ -250,8 +273,8 @@ describe('Verified Direct Rent Payments, Notifications, PDF Downloads & Fixed Re
           },
         ]);
       }
-      if (url.endsWith('/payments/submissions/sub-confirmed-1/receipt/pdf')) {
-        return pdfResponse('receipt-RCP-2026-1005.pdf');
+      if (url.includes('/payments/submissions/sub-confirmed-1/receipt/pdf')) {
+        return pdfResponse('GrihaSutra_Receipt_RCP-2026-1005.pdf');
       }
       if (url.endsWith('/bookings/rent-revisions')) {
         return jsonResponse([
@@ -326,23 +349,43 @@ describe('Verified Direct Rent Payments, Notifications, PDF Downloads & Fixed Re
       ).toBe(true);
     });
 
-    // 2. Navigate to Payments & Download Invoice PDF
+    // 2. Navigate to Payments: unpaid invoice MUST NOT show Invoice PDF buttons; verified PAID invoice MUST show View/Download Invoice & Receipt
     fireEvent.press(screen.getByText('Payments'));
     expect(await screen.findByText('INV-NOV-101')).toBeTruthy();
-    fireEvent.press(screen.getByTestId('download-invoice-pdf-inv-nov-1'));
-    await waitFor(() => {
-      expect(Share.share).toHaveBeenCalled();
-    });
+    expect(screen.queryByTestId('view-invoice-pdf-inv-nov-1')).toBeNull();
+    expect(screen.queryByTestId('download-invoice-pdf-inv-nov-1')).toBeNull();
+    expect(screen.getByTestId('view-invoice-pdf-inv-oct-1')).toBeTruthy();
+    expect(screen.getByTestId('download-invoice-pdf-inv-oct-1')).toBeTruthy();
+    expect(screen.getByTestId('view-receipt-pdf-inv-oct-1')).toBeTruthy();
+    expect(screen.getByTestId('download-receipt-pdf-inv-oct-1')).toBeTruthy();
 
-    // 3. View Verified Summary of Confirmed Submission + Download Receipt PDF
+    fireEvent.press(screen.getByTestId('download-invoice-pdf-inv-oct-1'));
+    expect(
+      await screen.findByText(/Saved invoice PDF .*GrihaSutra_Invoice_INV-OCT-100\.pdf/i, {}, { timeout: 4000 })
+    ).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.some(([calledUrl]) =>
+        String(calledUrl).includes('/invoices/inv-oct-1/pdf')
+      )
+    ).toBe(true);
+
+    // 3. View Verified Summary of Confirmed Submission + Download Invoice & Receipt PDF
     fireEvent.press(screen.getByTestId('view-verified-summary-sub-confirmed-1'));
     expect(await screen.findByText('Payment Successful')).toBeTruthy();
     expect(screen.getByText('UTR-VERIFIED-9901')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('summary-download-invoice-pdf-button'));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([calledUrl]) =>
+          String(calledUrl).includes('/payments/submissions/sub-confirmed-1/invoice/pdf')
+        )
+      ).toBe(true);
+    });
     fireEvent.press(screen.getByTestId('summary-download-receipt-pdf-button'));
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some(([calledUrl]) =>
-          String(calledUrl).endsWith('/payments/submissions/sub-confirmed-1/receipt/pdf')
+          String(calledUrl).includes('/payments/submissions/sub-confirmed-1/receipt/pdf')
         )
       ).toBe(true);
     });

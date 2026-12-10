@@ -22,6 +22,21 @@ function htmlResponse(html: string, status = 200) {
   } as Response);
 }
 
+function pdfResponse(filename = 'GrihaSutra_Document.pdf') {
+  const bytes = new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF');
+  return Promise.resolve({
+    ok: true,
+    status: 200,
+    headers: {
+      get: (name: string) =>
+        name.toLowerCase() === 'content-disposition'
+          ? `attachment; filename="${filename}"`
+          : 'application/pdf',
+    },
+    arrayBuffer: async () => bytes.buffer,
+  } as unknown as Response);
+}
+
 function errorResponse(message: string, status = 500) {
   const payload = { success: false, message };
   return Promise.resolve({
@@ -236,6 +251,47 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
       if (url.endsWith('/payments/pay-901/receipt/download')) {
         return htmlResponse('<html><body><h1>Receipt RCP-2026-0901</h1></body></html>');
       }
+      if (url.includes('/payments/pay-901/invoice/pdf')) {
+        return pdfResponse('GrihaSutra_Invoice_INV-MAPLE-401.pdf');
+      }
+      if (url.endsWith('/payments/documents')) {
+        return jsonResponse([
+          {
+            id: 'doc-inv-1',
+            ownerId: 'owner-1',
+            propertyId: 'prop-9',
+            residentId: 'res-u9',
+            invoiceId: 'inv-8',
+            paymentId: 'pay-901',
+            documentType: 'INVOICE_PDF',
+            documentNumber: 'INV-MAPLE-401',
+            filename: 'GrihaSutra_Invoice_INV-MAPLE-401.pdf',
+            sha256Checksum: 'abc123',
+            sizeBytes: 2048,
+            generatedAt: '2026-10-04T10:31:00Z',
+          },
+          {
+            id: 'doc-rec-1',
+            ownerId: 'owner-1',
+            propertyId: 'prop-9',
+            residentId: 'res-u9',
+            invoiceId: 'inv-8',
+            paymentId: 'pay-901',
+            documentType: 'RECEIPT_PDF',
+            documentNumber: 'RCP-2026-0901',
+            filename: 'GrihaSutra_Receipt_RCP-2026-0901.pdf',
+            sha256Checksum: 'def456',
+            sizeBytes: 1840,
+            generatedAt: '2026-10-04T10:31:00Z',
+          },
+        ]);
+      }
+      if (url.includes('/payments/documents/doc-inv-1/pdf')) {
+        return pdfResponse('GrihaSutra_Invoice_INV-MAPLE-401.pdf');
+      }
+      if (url.includes('/payments/documents/doc-rec-1/pdf')) {
+        return pdfResponse('GrihaSutra_Receipt_RCP-2026-0901.pdf');
+      }
       if (url.includes('/announcements/search')) {
         return jsonResponse({
           items: [
@@ -369,8 +425,8 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
 
     const viewReceiptBtn = await screen.findByTestId('view-receipt-pay-901');
     fireEvent.press(viewReceiptBtn);
-    expect(await screen.findByText('RCP-2026-0901')).toBeTruthy();
-    expect(screen.getByText('INV-MAPLE-401')).toBeTruthy();
+    expect((await screen.findAllByText('RCP-2026-0901')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('INV-MAPLE-401').length).toBeGreaterThanOrEqual(1);
     fireEvent.press(screen.getByText('Close'));
 
     const dlBtn = await screen.findByTestId('download-receipt-pay-901');
@@ -383,6 +439,135 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
         String(calledUrl).endsWith('/payments/pay-901/receipt/download')
       )
     ).toBe(true);
+
+    // Verified payment invoice PDF & stored official documents (view & download)
+    fireEvent.press(screen.getByTestId('history-payment-view-invoice-pay-901'));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([calledUrl]) =>
+          String(calledUrl).includes('/payments/pay-901/invoice/pdf?inline=true')
+        )
+      ).toBe(true);
+    });
+    expect(screen.getByTestId('history-doc-view-doc-inv-1')).toBeTruthy();
+    expect(screen.getByTestId('history-doc-download-doc-rec-1')).toBeTruthy();
+  });
+
+  it('displays UPCOMING status and billing period before due date without exposing unpaid invoice PDFs', async () => {
+    const fetchMock = jest.fn((url: string) => {
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse({
+          id: 'res-u9',
+          email: null,
+          phone: '+919822334455',
+          fullName: 'Siddharth Rao',
+          role: 'RESIDENT',
+          active: true,
+        });
+      }
+      if (url.endsWith('/residents/me/dashboard')) {
+        return jsonResponse({
+          profile: {
+            id: 'rp-9',
+            userId: 'res-u9',
+            ownerId: 'owner-1',
+            fullName: 'Siddharth Rao',
+            phone: '+919822334455',
+            kycVerified: true,
+          },
+          assignedRoom: {
+            bookingId: 'bk-9',
+            propertyId: 'prop-9',
+            propertyName: 'Maple Executive PG',
+            propertyAddress: 'Whitefield, Bengaluru',
+            ownerBusinessName: 'Maple Hospitality Pvt Ltd',
+            roomId: 'rm-402',
+            roomNumber: '402',
+            floorNumber: 4,
+            roomType: 'DOUBLE',
+            bedId: 'bd-402a',
+            bedNumber: '402-A',
+            bookingStatus: 'ACTIVE',
+            checkInDate: '2026-10-01',
+            agreedMonthlyRent: 14500,
+            securityDepositAmount: 29000,
+            nextDueDate: '2099-12-05',
+          },
+          outstandingBalance: 15000,
+          overdueBalance: 0,
+          overdueInvoicesCount: 0,
+          pendingInvoicesCount: 1,
+          nextDueDate: '2099-12-05',
+          nextDueAmount: 15000,
+          nextDueInvoiceNumber: 'INV-UPCOMING-1',
+          openComplaintsCount: 0,
+          resolvedComplaintsCount: 0,
+          activeAnnouncementsCount: 0,
+          recentAnnouncements: [],
+        });
+      }
+      if (url.includes('/invoices/search')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 'inv-up-1',
+              ownerId: 'owner-1',
+              propertyId: 'prop-9',
+              residentId: 'res-u9',
+              bookingId: 'bk-9',
+              invoiceNumber: 'INV-UPCOMING-1',
+              billingMonth: '2099-12-01',
+              billingPeriodStart: '2099-12-01',
+              billingPeriodEnd: '2099-12-31',
+              prorated: true,
+              occupiedDays: 15,
+              totalMonthDays: 31,
+              baseRent: 15000,
+              utilityCharges: 0,
+              penaltyFee: 0,
+              totalAmount: 15000,
+              paidAmount: 0,
+              balanceDue: 15000,
+              currency: 'INR',
+              status: 'ISSUED',
+              dueDate: '2099-12-05',
+            },
+          ],
+          page: 0,
+          size: 12,
+          totalElements: 1,
+          totalPages: 1,
+          hasNext: false,
+          hasPrevious: false,
+        });
+      }
+      if (url.endsWith('/food-menu') || url.endsWith('/payments/documents')) {
+        return jsonResponse([]);
+      }
+      return jsonResponse({ items: [], page: 0, size: 12, totalElements: 0, totalPages: 0, hasNext: false, hasPrevious: false });
+    });
+
+    await SecureStore.setItemAsync(
+      'pg_app_security_config_v1',
+      JSON.stringify({
+        fingerprintEnabled: false,
+        faceLockEnabled: false,
+        pinEnabled: false,
+        hasConfiguredLocalSecurity: true,
+      })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const screen = render(<App />);
+
+    expect(await screen.findByText('Siddharth Rao', {}, { timeout: 5000 })).toBeTruthy();
+    fireEvent.press(screen.getByText('Payments'));
+
+    expect(await screen.findByText('INV-UPCOMING-1')).toBeTruthy();
+    expect(screen.getByTestId('rent-payment-status-label').props.children).toBe('UPCOMING');
+    expect(screen.getByTestId('summary-billing-period')).toBeTruthy();
+    expect(screen.getByTestId('pay-rent-button')).toBeTruthy();
+    expect(screen.queryByTestId('view-invoice-pdf-inv-up-1')).toBeNull();
+    expect(screen.queryByTestId('download-invoice-pdf-inv-up-1')).toBeNull();
   });
 
   it('displays unassigned empty state and API error retry banner cleanly', async () => {

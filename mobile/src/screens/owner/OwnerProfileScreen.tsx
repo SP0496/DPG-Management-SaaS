@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Switch, Text, View } from 'react-native';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { AppInput } from '../../components/AppInput';
@@ -17,6 +17,7 @@ export const OwnerProfileScreen: React.FC = () => {
   const {
     ownerProfile,
     ownerGatewayStatus,
+    notificationPreferences,
     refreshing,
     mutating,
     error,
@@ -24,6 +25,7 @@ export const OwnerProfileScreen: React.FC = () => {
     refreshAll,
     updateOwnerBusinessProfile,
     updateOwnerGatewayConfig,
+    updateNotificationPreferences,
   } = usePortalData();
 
   const [businessName, setBusinessName] = useState(ownerProfile?.businessName ?? '');
@@ -261,6 +263,61 @@ export const OwnerProfileScreen: React.FC = () => {
           loading={mutating}
           testID="save-owner-gateway-config-button"
         />
+      </AppCard>
+
+      <AppCard style={styles.card}>
+        <Text style={TYPOGRAPHY.h2}>Automated Notification Preferences</Text>
+        <Text style={TYPOGRAPHY.caption}>
+          Control exception alerts and automated resident rent notifications.
+        </Text>
+        <View style={styles.rowBetween}>
+          <Text style={TYPOGRAPHY.bodyMedium}>Gateway & Collection Exceptions</Text>
+          <Switch
+            value={notificationPreferences?.ownerExceptionAlertsEnabled ?? true}
+            onValueChange={async (val) => {
+              await updateNotificationPreferences({ ownerExceptionAlertsEnabled: val });
+              setSavedNotice('Owner exception alert preference updated.');
+            }}
+            disabled={mutating}
+            testID="pref-owner-exceptions-switch"
+          />
+        </View>
+        <View style={styles.rowBetween}>
+          <Text style={TYPOGRAPHY.bodyMedium}>Payment Status Alerts</Text>
+          <Switch
+            value={notificationPreferences?.paymentAlertsEnabled ?? true}
+            onValueChange={async (val) => {
+              await updateNotificationPreferences({ paymentAlertsEnabled: val });
+              setSavedNotice('Payment alert preference updated.');
+            }}
+            disabled={mutating}
+            testID="pref-payment-alerts-switch"
+          />
+        </View>
+        <View style={styles.rowBetween}>
+          <Text style={TYPOGRAPHY.bodyMedium}>Due Date Reminders (Residents)</Text>
+          <Switch
+            value={notificationPreferences?.dueRemindersEnabled ?? true}
+            onValueChange={async (val) => {
+              await updateNotificationPreferences({ dueRemindersEnabled: val });
+              setSavedNotice('Due date reminder preference updated.');
+            }}
+            disabled={mutating}
+            testID="pref-due-reminders-switch"
+          />
+        </View>
+        <View style={styles.rowBetween}>
+          <Text style={TYPOGRAPHY.bodyMedium}>Overdue Rent Reminders</Text>
+          <Switch
+            value={notificationPreferences?.overdueRemindersEnabled ?? true}
+            onValueChange={async (val) => {
+              await updateNotificationPreferences({ overdueRemindersEnabled: val });
+              setSavedNotice('Overdue reminder preference updated.');
+            }}
+            disabled={mutating}
+            testID="pref-overdue-reminders-switch"
+          />
+        </View>
       </AppCard>
 
       <SecuritySettingsSection />

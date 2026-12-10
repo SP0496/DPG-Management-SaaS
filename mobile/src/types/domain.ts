@@ -157,6 +157,55 @@ export interface OwnerProfile {
   gatewayOnboardingNotes?: string | null;
 }
 
+export interface OwnerUpcomingDueItem {
+  invoiceId: string;
+  invoiceNumber: string;
+  residentId: string;
+  residentName: string;
+  propertyName: string;
+  roomNumber: string;
+  dueDate: string;
+  amountDue: number;
+  status: 'DUE' | 'UPCOMING' | string;
+}
+
+export interface OwnerRecentPaymentActivityItem {
+  paymentId: string;
+  orderId?: string | null;
+  invoiceId: string;
+  invoiceNumber: string;
+  residentId: string;
+  residentName: string;
+  propertyName: string;
+  roomNumber: string;
+  amount: number;
+  paymentMethod: string;
+  status: string;
+  settlementStatus?: string | null;
+  referenceNumber?: string | null;
+  timestamp: string;
+}
+
+export interface OwnerGatewayExceptionItem {
+  exceptionType: 'ONBOARDING_INCOMPLETE' | 'PAYMENT_FAILED' | 'PROLONGED_PENDING' | string;
+  severity: 'HIGH' | 'WARNING' | string;
+  title: string;
+  description: string;
+  orderId?: string | null;
+  invoiceId?: string | null;
+  residentId?: string | null;
+  detectedAt: string;
+}
+
+export interface AutomatedBillingStatus {
+  lastRunAt?: string | null;
+  triggerSource: string;
+  status: string;
+  invoicesGeneratedCount: number;
+  lateFeesAppliedCount: number;
+  failureMessage?: string | null;
+}
+
 export interface OwnerDashboardStats {
   totalProperties: number;
   totalRooms: number;
@@ -180,6 +229,17 @@ export interface OwnerDashboardStats {
   paidResidentsCount?: number;
   pendingResidentsCount?: number;
   pendingVerificationCount?: number;
+  successfulPaymentsCount?: number;
+  failedPaymentsCount?: number;
+  prolongedPendingPaymentsCount?: number;
+  generatedInvoiceDocumentsCount?: number;
+  generatedReceiptDocumentsCount?: number;
+  exceptionsCount?: number;
+  upcomingDueDates?: OwnerUpcomingDueItem[];
+  recentPayments?: OwnerRecentPaymentActivityItem[];
+  recentDocuments?: PaymentDocumentItem[];
+  gatewayExceptions?: OwnerGatewayExceptionItem[];
+  automatedBillingStatus?: AutomatedBillingStatus | null;
 }
 
 export interface PropertyItem {
@@ -289,9 +349,16 @@ export interface InvoiceItem {
   bookingId: string;
   invoiceNumber: string;
   billingMonth: string;
+  billingPeriodStart?: string | null;
+  billingPeriodEnd?: string | null;
+  prorated?: boolean;
+  occupiedDays?: number | null;
+  totalMonthDays?: number | null;
   baseRent: number;
   utilityCharges: number;
   penaltyFee: number;
+  taxAmount?: number;
+  discountAmount?: number;
   totalAmount: number;
   paidAmount: number;
   balanceDue: number;
@@ -665,6 +732,35 @@ export interface NotificationItem {
   read: boolean;
   readAt?: string | null;
   createdAt: string;
+}
+
+export type PaymentDocumentType = 'INVOICE_PDF' | 'RECEIPT_PDF';
+
+export interface PaymentDocumentItem {
+  id: string;
+  ownerId: string;
+  propertyId: string;
+  residentId: string;
+  bookingId?: string | null;
+  invoiceId?: string | null;
+  paymentId?: string | null;
+  paymentOrderId?: string | null;
+  submissionId?: string | null;
+  documentType: PaymentDocumentType;
+  documentNumber: string;
+  filename: string;
+  sha256Checksum: string;
+  sizeBytes: number;
+  generatedAt: string;
+}
+
+export interface NotificationPreferences {
+  userId: string;
+  dueRemindersEnabled: boolean;
+  overdueRemindersEnabled: boolean;
+  paymentAlertsEnabled: boolean;
+  ownerExceptionAlertsEnabled: boolean;
+  overdueRepeatDays: number;
 }
 
 export interface RentRevisionItem {

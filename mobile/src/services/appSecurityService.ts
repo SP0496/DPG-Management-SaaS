@@ -325,8 +325,8 @@ export async function authenticateWithBiometrics(
   try {
     const promptMessage =
       type === 'FACE'
-        ? 'Scan face to unlock PG Management'
-        : 'Scan fingerprint to unlock PG Management';
+        ? 'Scan face to unlock GrihaSutra'
+        : 'Scan fingerprint to unlock GrihaSutra';
 
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage,

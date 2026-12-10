@@ -8,6 +8,7 @@ interface AppCardProps {
   style?: StyleProp<ViewStyle>;
   highlighted?: boolean;
   onPress?: () => void;
+  testID?: string;
 }
 
 export const AppCard: React.FC<AppCardProps> = ({
@@ -15,6 +16,7 @@ export const AppCard: React.FC<AppCardProps> = ({
   style,
   highlighted = false,
   onPress,
+  testID,
 }) => {
   const cardStyle = [
     styles.card,
@@ -26,6 +28,7 @@ export const AppCard: React.FC<AppCardProps> = ({
     return (
       <Pressable
         onPress={onPress}
+        testID={testID}
         style={({ pressed }) => [...cardStyle, pressed && styles.pressed]}
       >
         {children}
@@ -33,7 +36,11 @@ export const AppCard: React.FC<AppCardProps> = ({
     );
   }
 
-  return <View style={cardStyle}>{children}</View>;
+  return (
+    <View style={cardStyle} testID={testID}>
+      {children}
+    </View>
+  );
 };
 
 const styles = StyleSheet.create({

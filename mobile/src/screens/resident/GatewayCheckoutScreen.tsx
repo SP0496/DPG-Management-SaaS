@@ -424,7 +424,7 @@ export const GatewayCheckoutScreen: React.FC = () => {
               </Text>
             </View>
             <Text style={TYPOGRAPHY.caption}>
-              Amount and property mapping are verified and locked by StayLedger servers.
+              Amount and property mapping are verified and locked by GrihaSutra servers.
             </Text>
           </AppCard>
 

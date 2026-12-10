@@ -15,7 +15,11 @@ import { useAuth } from '../../context/AuthContext';
 import { usePortalData } from '../../context/PortalDataContext';
 import { COLORS } from '../../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
-import { formatDateShort, formatINR } from '../../utils/displayFormatters';
+import {
+  formatDateShort,
+  formatINR,
+  getResidentRentStatusLabel,
+} from '../../utils/displayFormatters';
 
 export const ResidentHomeScreen: React.FC<{ navigation?: any }> = ({ navigation }) => {
   const { user } = useAuth();
@@ -25,6 +29,7 @@ export const ResidentHomeScreen: React.FC<{ navigation?: any }> = ({ navigation 
     notifications,
     unreadNotificationsCount,
     paymentSubmissions,
+    gatewayOrders,
     markNotificationRead,
     markAllNotificationsRead,
     loading,
@@ -48,6 +53,13 @@ export const ResidentHomeScreen: React.FC<{ navigation?: any }> = ({ navigation 
   const activeNoticesCount = residentDashboard?.activeAnnouncementsCount ?? announcements.length;
   const nextDueDate = residentDashboard?.nextDueDate;
   const nextDueLabel = nextDueDate ? `Due ${formatDateShort(nextDueDate)}` : 'No dues pending';
+  const rentStatusLabel =
+    outstandingAmount > 0
+      ? getResidentRentStatusLabel({
+          dueDate: nextDueDate,
+          overdueCount: overdueCount,
+        })
+      : 'PAID';
   const recentAnnouncements =
     residentDashboard?.recentAnnouncements && residentDashboard.recentAnnouncements.length > 0
       ? residentDashboard.recentAnnouncements
@@ -56,7 +68,9 @@ export const ResidentHomeScreen: React.FC<{ navigation?: any }> = ({ navigation 
   const hasPendingVerification = paymentSubmissions.some(
     (s) => s.status === 'PENDING_VERIFICATION'
   );
-  const hasConfirmedSubmission = paymentSubmissions.some((s) => s.status === 'CONFIRMED');
+  const hasConfirmedPayment =
+    paymentSubmissions.some((s) => s.status === 'CONFIRMED') ||
+    gatewayOrders.some((o) => o.status === 'SUCCESS');
 
   return (
     <AppScreen refreshing={refreshing} onRefresh={refreshAll}>
@@ -130,16 +144,16 @@ export const ResidentHomeScreen: React.FC<{ navigation?: any }> = ({ navigation 
             onPress={() => navigation?.navigate('MyPayments')}
           />
         </AppCard>
-      ) : hasConfirmedSubmission ? (
+      ) : hasConfirmedPayment ? (
         <AppCard highlighted style={styles.card}>
-          <Text style={TYPOGRAPHY.h3}>Verified Rent Receipt Ready</Text>
+          <Text style={TYPOGRAPHY.h3}>Verified Rent Documents Ready</Text>
           <Text style={TYPOGRAPHY.caption}>
-            Your recent payment was verified by the PG owner. Download your official receipt PDF anytime.
+            Your verified payment invoice PDF and official receipt PDF are available in Payments & History.
           </Text>
           <AppButton
-            label="View Verified Payments"
+            label="View Invoices & Receipts"
             variant="secondary"
-            onPress={() => navigation?.navigate('MyPayments')}
+            onPress={() => navigation?.navigate('PaymentHistory')}
           />
         </AppCard>
       ) : null}
@@ -153,9 +167,11 @@ export const ResidentHomeScreen: React.FC<{ navigation?: any }> = ({ navigation 
           label="Balance Due"
           value={formatINR(outstandingAmount)}
           caption={
-            overdueCount > 0
-              ? `${overdueCount} overdue (${formatINR(residentDashboard?.overdueBalance ?? 0)})`
-              : `${residentDashboard?.pendingInvoicesCount ?? 0} pending bills`
+            outstandingAmount > 0
+              ? overdueCount > 0
+                ? `${rentStatusLabel} • ${overdueCount} overdue (${formatINR(residentDashboard?.overdueBalance ?? 0)})`
+                : `${rentStatusLabel} • ${residentDashboard?.pendingInvoicesCount ?? 0} pending bills`
+              : 'All current dues paid'
           }
           iconName="receipt"
           accent={outstandingAmount > 0}

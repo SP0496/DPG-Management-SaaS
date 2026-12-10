@@ -24,7 +24,7 @@ export const AuthNavigator: React.FC = () => {
       <Stack.Screen
         name="MobileLogin"
         component={MobileLoginScreen}
-        options={{ title: 'StayLedger PG' }}
+        options={{ title: 'GrihaSutra' }}
       />
       <Stack.Screen
         name="OtpVerification"

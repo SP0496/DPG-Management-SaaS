@@ -6,8 +6,10 @@ import com.pgmanagement.saas.modules.booking.repository.BookingRepository;
 import com.pgmanagement.saas.modules.complaint.entity.Complaint;
 import com.pgmanagement.saas.modules.complaint.entity.ComplaintStatus;
 import com.pgmanagement.saas.modules.complaint.repository.ComplaintRepository;
+import com.pgmanagement.saas.modules.invoice.entity.BillingJobRun;
 import com.pgmanagement.saas.modules.invoice.entity.InvoiceStatus;
 import com.pgmanagement.saas.modules.invoice.entity.RentInvoice;
+import com.pgmanagement.saas.modules.invoice.repository.BillingJobRunRepository;
 import com.pgmanagement.saas.modules.invoice.repository.InvoiceRepository;
 import com.pgmanagement.saas.modules.notification.service.AutomatedNotificationService;
 import com.pgmanagement.saas.modules.owner.dto.response.OwnerDashboardResponse;
@@ -72,6 +74,7 @@ public class OwnerDashboardService {
     private final ResidentInvitationRepository invitationRepository;
     private final BookingRepository bookingRepository;
     private final InvoiceRepository invoiceRepository;
+    private final BillingJobRunRepository billingJobRunRepository;
     private final PaymentRepository paymentRepository;
     private final PaymentOrderRepository paymentOrderRepository;
     private final PaymentDocumentRepository paymentDocumentRepository;
@@ -236,7 +239,7 @@ public class OwnerDashboardService {
                 .limit(10)
                 .map(d -> {
                     String prefix = d.getDocumentType() == DocumentType.INVOICE_PDF
-                            ? "StayLedger_Invoice_" : "StayLedger_Receipt_";
+                            ? "GrihaSutra_Invoice_" : "GrihaSutra_Receipt_";
                     String safeNum = d.getDocumentNumber().replaceAll("[^a-zA-Z0-9._-]", "_");
                     return PaymentDocumentResponse.from(d, prefix + safeNum + ".pdf");
                 })
@@ -318,6 +321,8 @@ public class OwnerDashboardService {
             }
         }
 
+        OwnerDashboardResponse.AutomatedBillingStatus automatedBillingStatus = buildAutomatedBillingStatus(invoices, now);
+
         return OwnerDashboardResponse.builder()
                 .totalProperties(properties.size())
                 .totalRooms(totalRooms)
@@ -351,6 +356,58 @@ public class OwnerDashboardService {
                 .recentPayments(recentPayments)
                 .recentDocuments(recentDocuments)
                 .gatewayExceptions(gatewayExceptions.stream().limit(15).toList())
+                .automatedBillingStatus(automatedBillingStatus)
+                .build();
+    }
+
+    private OwnerDashboardResponse.AutomatedBillingStatus buildAutomatedBillingStatus(
+            List<RentInvoice> ownerInvoices, Instant now) {
+        List<BillingJobRun> runs = billingJobRunRepository.findTop20ByOrderByStartedAtDesc();
+        if (runs.isEmpty()) {
+            return null;
+        }
+
+        BillingJobRun latestRun = runs.get(0);
+        Instant runStart = latestRun.getStartedAt() != null
+                ? latestRun.getStartedAt().minusMillis(10)
+                : now.minus(1, ChronoUnit.HOURS);
+        Instant runEnd = (latestRun.getCompletedAt() != null ? latestRun.getCompletedAt() : now).plusMillis(10);
+
+        // Compute counts strictly from this owner's invoices so multi-owner billing telemetry never leaks across tenants
+        int ownerInvoicesGenerated = (int) ownerInvoices.stream()
+                .filter(inv -> inv.getCreatedAt() != null
+                        && !inv.getCreatedAt().isBefore(runStart)
+                        && !inv.getCreatedAt().isAfter(runEnd)
+                        && inv.getNotes() != null
+                        && inv.getNotes().startsWith("Automated"))
+                .count();
+        int ownerLateFeesApplied = (int) ownerInvoices.stream()
+                .filter(inv -> inv.getLateFeeAppliedAt() != null
+                        && !inv.getLateFeeAppliedAt().isBefore(runStart)
+                        && !inv.getLateFeeAppliedAt().isAfter(runEnd))
+                .count();
+
+        String safeFailure = null;
+        if ("FAILED".equalsIgnoreCase(latestRun.getStatus())
+                && latestRun.getErrorMessage() != null
+                && !latestRun.getErrorMessage().isBlank()) {
+            String sanitized = latestRun.getErrorMessage()
+                    .replaceAll("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "[id]")
+                    .trim();
+            safeFailure = sanitized.length() > 200 ? sanitized.substring(0, 200) : sanitized;
+        }
+
+        Instant lastRunAt = latestRun.getCompletedAt() != null
+                ? latestRun.getCompletedAt()
+                : latestRun.getStartedAt();
+
+        return OwnerDashboardResponse.AutomatedBillingStatus.builder()
+                .lastRunAt(lastRunAt)
+                .triggerSource(latestRun.getTriggerSource())
+                .status(latestRun.getStatus())
+                .invoicesGeneratedCount(ownerInvoicesGenerated)
+                .lateFeesAppliedCount(ownerLateFeesApplied)
+                .failureMessage(safeFailure)
                 .build();
     }
 }

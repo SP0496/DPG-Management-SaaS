@@ -221,11 +221,11 @@ class PaymentDocumentIntegrationTest extends AbstractIntegrationTest {
         MvcResult invPdfRes = mockMvc.perform(get("/payments/gateway/orders/" + order1Id + "/invoice/pdf")
                         .header("Authorization", "Bearer " + res1Session.accessToken()))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", containsString("attachment; filename=\"StayLedger_Invoice_")))
+                .andExpect(header().string("Content-Disposition", containsString("attachment; filename=\"GrihaSutra_Invoice_")))
                 .andReturn();
         String invPdfText = new String(invPdfRes.getResponse().getContentAsByteArray(), StandardCharsets.US_ASCII);
         assertTrue(invPdfText.startsWith("%PDF-"));
-        assertTrue(invPdfText.contains("STAYLEDGER - VERIFIED RENT INVOICE"));
+        assertTrue(invPdfText.contains("GRIHASUTRA - VERIFIED RENT INVOICE"));
         assertTrue(invPdfText.contains(invoiceDoc.getDocumentNumber()));
         assertTrue(invPdfText.contains("StayLedger Heritage PG"));
         assertTrue(invPdfText.contains("Meera Nair"));
@@ -236,11 +236,11 @@ class PaymentDocumentIntegrationTest extends AbstractIntegrationTest {
         MvcResult rcptPdfRes = mockMvc.perform(get("/payments/gateway/orders/" + order1Id + "/receipt/pdf?inline=true")
                         .header("Authorization", "Bearer " + res1Session.accessToken()))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", containsString("inline; filename=\"StayLedger_Receipt_REC-")))
+                .andExpect(header().string("Content-Disposition", containsString("inline; filename=\"GrihaSutra_Receipt_REC-")))
                 .andReturn();
         String rcptPdfText = new String(rcptPdfRes.getResponse().getContentAsByteArray(), StandardCharsets.US_ASCII);
         assertTrue(rcptPdfText.startsWith("%PDF-"));
-        assertTrue(rcptPdfText.contains("STAYLEDGER - OFFICIAL PAYMENT RECEIPT"));
+        assertTrue(rcptPdfText.contains("GRIHASUTRA - OFFICIAL PAYMENT RECEIPT"));
         assertTrue(rcptPdfText.contains(receiptDoc.getDocumentNumber()));
         assertTrue(rcptPdfText.contains("SUCCESSFUL"));
         assertTrue(rcptPdfText.contains("UTR_DOC_9988"));
@@ -304,7 +304,7 @@ class PaymentDocumentIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/payments/" + finalPayId + "/invoice/pdf")
                         .header("Authorization", "Bearer " + res2Session.accessToken()))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", containsString("StayLedger_Invoice_")));
+                .andExpect(header().string("Content-Disposition", containsString("GrihaSutra_Invoice_")));
     }
 
     @Test
@@ -388,11 +388,11 @@ class PaymentDocumentIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/invoices/" + invoiceId + "/pdf")
                         .header("Authorization", "Bearer " + resSession.accessToken()))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", containsString("StayLedger_Invoice_")));
+                .andExpect(header().string("Content-Disposition", containsString("GrihaSutra_Invoice_")));
         mockMvc.perform(get("/payments/gateway/orders/" + orderId + "/receipt/pdf")
                         .header("Authorization", "Bearer " + resSession.accessToken()))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", containsString("StayLedger_Receipt_REC-")));
+                .andExpect(header().string("Content-Disposition", containsString("GrihaSutra_Receipt_REC-")));
     }
 
     private String findInvoiceIdByResident(JsonNode list, String residentUserId) {

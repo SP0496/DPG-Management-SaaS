@@ -1,14 +1,17 @@
 {
   "expo": {
-    "name": "PG Management",
+    "name": "GrihaSutra",
     "slug": "pg-management-mobile",
     "scheme": "com.pgmanagement.saas",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
+    "icon": "./assets/icon.png",
     "splash": {
-      "backgroundColor": "#EAF6FF"
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F6F2F8"
     },
     "ios": {
       "supportsTablet": true,
@@ -16,7 +19,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#142B4A"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F6F2F8"
       },
       "package": "com.pgmanagement.saas",
       "permissions": [

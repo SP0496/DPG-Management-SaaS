@@ -29,7 +29,7 @@ public class PdfDocumentService {
     public byte[] generatePaidInvoicePdf(PaidInvoicePdfModel model) {
         RentInvoice invoice = model.invoice();
         List<PdfLine> lines = new ArrayList<>();
-        lines.add(PdfLine.heading("STAYLEDGER - VERIFIED RENT INVOICE", "STATUS: PAID"));
+        lines.add(PdfLine.heading("GRIHASUTRA - VERIFIED RENT INVOICE", "STATUS: PAID"));
         lines.add(PdfLine.sub("Invoice Number: " + invoice.getInvoiceNumber()
                 + "   |   Invoice Date: " + (model.invoiceIssuedAt() != null
                         ? INSTANT_FMT.format(model.invoiceIssuedAt())
@@ -121,7 +121,7 @@ public class PdfDocumentService {
         lines.add(PdfLine.pair("Transaction / Reference ID", safe(model.transactionReference(), "-")));
         lines.add(PdfLine.pair("Linked Receipt Number", safe(model.receiptNumber(), "-")));
         lines.add(PdfLine.blank());
-        lines.add(PdfLine.text("Generated automatically by StayLedger after verified backend payment confirmation."));
+        lines.add(PdfLine.text("Generated automatically by GrihaSutra after verified backend payment confirmation."));
 
         return renderMultiPagePdf(lines);
     }
@@ -136,7 +136,7 @@ public class PdfDocumentService {
             String ownerGstin) {
 
         List<PdfLine> lines = new ArrayList<>();
-        lines.add(PdfLine.heading("STAYLEDGER - OFFICIAL PAYMENT RECEIPT", "STATUS: SUCCESSFUL"));
+        lines.add(PdfLine.heading("GRIHASUTRA - OFFICIAL PAYMENT RECEIPT", "STATUS: SUCCESSFUL"));
         lines.add(PdfLine.sub("Receipt Number: " + safe(receipt.getReceiptNumber(), "-")
                 + "   |   Payment Status: SUCCESSFUL"
                 + "   |   Verified By: " + safe(verificationSource, "BACKEND_VERIFIED")));
@@ -171,7 +171,7 @@ public class PdfDocumentService {
             lines.add(PdfLine.text("Remarks: " + receipt.getNotes()));
         }
         lines.add(PdfLine.blank());
-        lines.add(PdfLine.text("Official StayLedger payment receipt issued strictly after backend payment verification."));
+        lines.add(PdfLine.text("Official GrihaSutra payment receipt issued strictly after backend payment verification."));
 
         return renderMultiPagePdf(lines);
     }

@@ -182,7 +182,7 @@ describe('Fingerprint, Face Lock and App PIN Authentication Suite', () => {
       expect(auth.success).toBe(true);
       expect(LocalAuthentication.authenticateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          promptMessage: 'Scan fingerprint to unlock PG Management',
+          promptMessage: 'Scan fingerprint to unlock GrihaSutra',
         })
       );
     });
@@ -232,7 +232,7 @@ describe('Fingerprint, Face Lock and App PIN Authentication Suite', () => {
     });
   });
 
-  describe('3. Setup Flow Modal ("Secure your PG Management account")', () => {
+  describe('3. Setup Flow Modal ("Secure your GrihaSutra account")', () => {
     it('renders setup options, enables fingerprint, sets PIN, and saves preferences', async () => {
       const screen = render(
         <SecurityProvider isAuthenticated={true}>
@@ -240,7 +240,7 @@ describe('Fingerprint, Face Lock and App PIN Authentication Suite', () => {
         </SecurityProvider>
       );
 
-      expect(screen.getByText('Secure your PG Management account')).toBeTruthy();
+      expect(screen.getByText('Secure your GrihaSutra account')).toBeTruthy();
       expect(screen.getByText('Fingerprint Lock')).toBeTruthy();
       expect(screen.getByText('Face Lock')).toBeTruthy();
 

@@ -382,7 +382,7 @@ public class PaymentDocumentService {
                 ownerGstin
         );
 
-        String filename = "StayLedger_Receipt_" + sanitizeFilenameToken(docNumber) + ".pdf";
+        String filename = "GrihaSutra_Receipt_" + sanitizeFilenameToken(docNumber) + ".pdf";
         String relativePath = buildRelativeStoragePath(payment.getOwnerId(), invoice, filename);
         DocumentStorageService.StoredDocument stored = storageService.storePdf(relativePath, pdfBytes);
 
@@ -458,7 +458,7 @@ public class PaymentDocumentService {
                 receiptNumber
         ));
 
-        String filename = "StayLedger_Invoice_" + sanitizeFilenameToken(docNumber) + ".pdf";
+        String filename = "GrihaSutra_Invoice_" + sanitizeFilenameToken(docNumber) + ".pdf";
         String relativePath = buildRelativeStoragePath(invoice.getOwnerId(), invoice, filename);
         DocumentStorageService.StoredDocument stored = storageService.storePdf(relativePath, pdfBytes);
 
@@ -604,8 +604,8 @@ public class PaymentDocumentService {
 
     private String buildFilename(PaymentDocument doc) {
         String prefix = doc.getDocumentType() == DocumentType.INVOICE_PDF
-                ? "StayLedger_Invoice_"
-                : "StayLedger_Receipt_";
+                ? "GrihaSutra_Invoice_"
+                : "GrihaSutra_Receipt_";
         return prefix + sanitizeFilenameToken(doc.getDocumentNumber()) + ".pdf";
     }
 

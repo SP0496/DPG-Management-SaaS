@@ -425,7 +425,7 @@ public class RentAutomationService {
                                 "Rent obligation " + saved.getInvoiceNumber() + " ("
                                         + MoneyUtils.formatInrFromPaise(
                                                 Math.max(0L, saved.getTotalAmountPaise() - saved.getPaidAmountPaise()))
-                                        + ") is overdue. Please pay via StayLedger.",
+                                        + ") is overdue. Please pay via GrihaSutra.",
                                 NotificationType.INVOICE,
                                 saved.getId(),
                                 "RENT_OVERDUE",

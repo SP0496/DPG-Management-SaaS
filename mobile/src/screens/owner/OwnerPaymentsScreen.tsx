@@ -15,7 +15,12 @@ import { COLORS } from '../../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { PaymentMethod, PaymentSubmissionStatus } from '../../types/domain';
 import { formatDateShort, formatINR } from '../../utils/displayFormatters';
-import { downloadAndReportReceiptPdf } from '../../utils/pdfDownloader';
+import {
+  downloadAndReportInvoicePdf,
+  downloadAndReportReceiptPdf,
+  formatPdfActionFeedback,
+  PdfAction,
+} from '../../utils/pdfDownloader';
 
 export const OwnerPaymentsScreen: React.FC = () => {
   const {
@@ -129,8 +134,40 @@ export const OwnerPaymentsScreen: React.FC = () => {
       const res = await downloadAndReportReceiptPdf({
         submissionId,
         receiptNumber: receiptNumber || submissionId,
+        action: 'DOWNLOAD',
       });
-      setFeedback(`Receipt PDF downloaded: ${res.filename}.`);
+      setFeedback(formatPdfActionFeedback('receipt', res));
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Unable to download receipt PDF.');
+    } finally {
+      setBusyReceiptId(null);
+    }
+  };
+
+  const handleGatewayOrderPdfAction = async (
+    kind: 'INVOICE' | 'RECEIPT',
+    action: PdfAction,
+    ord: { id: string; invoiceId: string; invoiceNumber: string; receiptNumber?: string | null; merchantTxnId: string }
+  ) => {
+    const busyKey = `${ord.id}-${kind}-${action}`;
+    setBusyReceiptId(busyKey);
+    try {
+      const res =
+        kind === 'INVOICE'
+          ? await downloadAndReportInvoicePdf(ord.invoiceId, ord.invoiceNumber, {
+              gatewayOrderId: ord.id,
+              inline: action === 'VIEW',
+              action,
+            })
+          : await downloadAndReportReceiptPdf({
+              gatewayOrderId: ord.id,
+              receiptNumber: ord.receiptNumber || ord.merchantTxnId,
+              inline: action === 'VIEW',
+              action,
+            });
+      setFeedback(formatPdfActionFeedback(kind === 'INVOICE' ? 'invoice' : 'receipt', res));
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Unable to process payment PDF.');
     } finally {
       setBusyReceiptId(null);
     }
@@ -238,43 +275,41 @@ export const OwnerPaymentsScreen: React.FC = () => {
               </View>
 
               {canRefund ? (
-                <View style={styles.actionRow}>
-                  <AppButton
-                    label="Receipt PDF"
-                    variant="secondary"
-                    onPress={async () => {
-                      setBusyReceiptId(ord.id);
-                      try {
-                        const res = await downloadAndReportReceiptPdf({
-                          gatewayOrderId: ord.id,
-                          receiptNumber: ord.receiptNumber || ord.merchantTxnId,
-                        });
-                        setFeedback(`Receipt PDF downloaded: ${res.filename}.`);
-                      } finally {
-                        setBusyReceiptId(null);
-                      }
-                    }}
-                    loading={busyReceiptId === ord.id}
-                    style={styles.flexBtn}
-                  />
-                  {refundable > 0 ? (
+                <>
+                  <View style={styles.actionRow}>
                     <AppButton
-                      label={refundingOrderId === ord.id ? 'Close Refund' : 'Refund'}
+                      label="Receipt PDF"
                       variant="secondary"
-                      onPress={() => {
-                        if (refundingOrderId === ord.id) {
-                          setRefundingOrderId(null);
-                        } else {
-                          setRefundingOrderId(ord.id);
-                          setRefundAmount(String(refundable));
-                          setRefundReason('');
-                        }
-                      }}
-                      testID={`open-refund-${ord.id}`}
+                      onPress={() => void handleGatewayOrderPdfAction('RECEIPT', 'DOWNLOAD', ord)}
+                      loading={busyReceiptId === `${ord.id}-RECEIPT-DOWNLOAD`}
                       style={styles.flexBtn}
                     />
-                  ) : null}
-                </View>
+                    <AppButton
+                      label="Invoice PDF"
+                      variant="secondary"
+                      onPress={() => void handleGatewayOrderPdfAction('INVOICE', 'DOWNLOAD', ord)}
+                      loading={busyReceiptId === `${ord.id}-INVOICE-DOWNLOAD`}
+                      style={styles.flexBtn}
+                    />
+                    {refundable > 0 ? (
+                      <AppButton
+                        label={refundingOrderId === ord.id ? 'Close Refund' : 'Refund'}
+                        variant="secondary"
+                        onPress={() => {
+                          if (refundingOrderId === ord.id) {
+                            setRefundingOrderId(null);
+                          } else {
+                            setRefundingOrderId(ord.id);
+                            setRefundAmount(String(refundable));
+                            setRefundReason('');
+                          }
+                        }}
+                        testID={`open-refund-${ord.id}`}
+                        style={styles.flexBtn}
+                      />
+                    ) : null}
+                  </View>
+                </>
               ) : null}
 
               {refundingOrderId === ord.id ? (

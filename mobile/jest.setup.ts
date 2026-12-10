@@ -164,6 +164,71 @@ jest.mock('expo-crypto', () => ({
   getRandomBytesAsync: jest.fn(async (len: number) => new Uint8Array(len)),
 }));
 
+jest.mock('expo-file-system', () => {
+  const createdDirs = new Set<string>();
+  const writtenFiles: Record<string, string> = {};
+  return {
+    documentDirectory: 'file:///mock-documents/',
+    cacheDirectory: 'file:///mock-cache/',
+    EncodingType: {
+      UTF8: 'utf8',
+      Base64: 'base64',
+    },
+    getInfoAsync: jest.fn(async (uri: string) => ({
+      exists: Boolean(writtenFiles[uri] || createdDirs.has(uri)),
+      isDirectory: createdDirs.has(uri),
+      uri,
+      size: writtenFiles[uri]?.length ?? 0,
+    })),
+    makeDirectoryAsync: jest.fn(async (uri: string) => {
+      createdDirs.add(uri);
+    }),
+    writeAsStringAsync: jest.fn(async (uri: string, contents: string) => {
+      writtenFiles[uri] = contents;
+    }),
+    deleteAsync: jest.fn(async (uri: string) => {
+      delete writtenFiles[uri];
+    }),
+    getContentUriAsync: jest.fn(async (uri: string) =>
+      uri.replace(/^file:\/\//, 'content://com.pgmanagement.saas.FileSystemFileProvider/')
+    ),
+    StorageAccessFramework: {
+      getUriForDirectoryInRoot: jest.fn(
+        (folderName: string) => `content://com.android.externalstorage.documents/tree/primary%3A${folderName}`
+      ),
+      requestDirectoryPermissionsAsync: jest.fn(async () => ({
+        granted: true,
+        directoryUri: 'content://com.android.externalstorage.documents/tree/primary%3ADownload',
+      })),
+      readDirectoryAsync: jest.fn(async () => [] as string[]),
+      createFileAsync: jest.fn(
+        async (parentUri: string, fileName: string, _mimeType: string) =>
+          `${parentUri}/document/${encodeURIComponent(fileName)}.pdf`
+      ),
+      writeAsStringAsync: jest.fn(async (uri: string, contents: string) => {
+        writtenFiles[uri] = contents;
+      }),
+    },
+  };
+});
+
+jest.mock('expo-sharing', () => ({
+  isAvailableAsync: jest.fn(async () => true),
+  shareAsync: jest.fn(async () => undefined),
+}));
+
+jest.mock('expo-print', () => ({
+  printAsync: jest.fn(async () => undefined),
+  printToFileAsync: jest.fn(async () => ({ uri: 'file:///mock-cache/printed.pdf' })),
+}));
+
+jest.mock('expo-intent-launcher', () => ({
+  ActivityAction: {
+    APPLICATION_DETAILS_SETTINGS: 'android.settings.APPLICATION_DETAILS_SETTINGS',
+  },
+  startActivityAsync: jest.fn(async () => ({ resultCode: -1 })),
+}));
+
 if (typeof globalThis.fetch !== 'function') {
   (globalThis as unknown as { fetch: jest.Mock }).fetch = jest.fn();
 }

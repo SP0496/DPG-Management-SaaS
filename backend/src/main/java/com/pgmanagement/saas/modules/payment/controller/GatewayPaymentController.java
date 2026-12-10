@@ -182,7 +182,7 @@ public class GatewayPaymentController {
             method = {RequestMethod.POST, RequestMethod.GET},
             produces = MediaType.TEXT_HTML_VALUE
     )
-    @Operation(summary = "Easebuzz checkout surl/furl callback handler returning user to StayLedger app")
+    @Operation(summary = "Easebuzz checkout surl/furl callback handler returning user to GrihaSutra app")
     public ResponseEntity<String> handleCheckoutCallback(
             @PathVariable String outcome,
             HttpServletRequest request) throws IOException {
@@ -210,14 +210,14 @@ public class GatewayPaymentController {
                 .replace("<", "\\u003c");
         String html = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-                + "<title>Returning to StayLedger</title>"
+                + "<title>Returning to GrihaSutra</title>"
                 + "<style>body{font-family:Arial,sans-serif;background:#EAF6FF;color:#142B4A;text-align:center;padding:36px;}"
                 + ".card{max-width:420px;margin:0 auto;background:#fff;border-radius:12px;padding:24px;border:1px solid #142B4A;}"
                 + ".btn{display:inline-block;margin-top:16px;background:#FF8C42;color:#142B4A;font-weight:700;"
                 + "padding:12px 20px;border-radius:8px;text-decoration:none;}</style></head><body>"
                 + "<div class=\"card\"><h2>Verifying Payment...</h2>"
-                + "<p>Returning to StayLedger to confirm payment status with the server.</p>"
-                + "<a class=\"btn\" href=\"" + safeDeepLink + "\">Return to StayLedger</a></div>"
+                + "<p>Returning to GrihaSutra to confirm payment status with the server.</p>"
+                + "<a class=\"btn\" href=\"" + safeDeepLink + "\">Return to GrihaSutra</a></div>"
                 + "<script>try{window.location.replace('" + jsDeepLink + "');}catch(e){}</script>"
                 + "</body></html>";
         return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(html);

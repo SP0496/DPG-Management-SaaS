@@ -150,7 +150,7 @@ export const SecuritySetupModal: React.FC = () => {
               <View style={styles.iconCircle}>
                 <Ionicons name="shield-half" size={32} color={COLORS.tangerine} />
               </View>
-              <Text style={TYPOGRAPHY.h1}>Secure your PG Management account</Text>
+              <Text style={TYPOGRAPHY.h1}>Secure your GrihaSutra account</Text>
               <Text style={styles.subtitle}>
                 Protect your bookings, rent receipts, and personal data with biometrics or an App PIN.
               </Text>

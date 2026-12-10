@@ -15,7 +15,11 @@ import { COLORS } from '../../theme/colors';
 import { SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { InvoiceItem, PaymentMethod, RentStatus } from '../../types/domain';
 import { currentBillingMonthIso, formatDateShort, formatINR } from '../../utils/displayFormatters';
-import { downloadAndReportInvoicePdf } from '../../utils/pdfDownloader';
+import {
+  downloadAndReportInvoicePdf,
+  formatPdfActionFeedback,
+  PdfAction,
+} from '../../utils/pdfDownloader';
 
 export const RentManagementScreen: React.FC = () => {
   const {
@@ -90,11 +94,19 @@ export const RentManagementScreen: React.FC = () => {
     setPayRef('');
   };
 
-  const handleDownloadInvoicePdf = async (inv: InvoiceItem) => {
-    setBusyPdfInvoiceId(inv.id);
+  const handleInvoicePdfAction = async (inv: InvoiceItem, action: PdfAction) => {
+    if (inv.status !== 'PAID') {
+      return;
+    }
+    setBusyPdfInvoiceId(`${inv.id}-${action}`);
     try {
-      const result = await downloadAndReportInvoicePdf(inv.id, inv.invoiceNumber);
-      setFeedback(`Invoice PDF ready: ${result.filename}.`);
+      const result = await downloadAndReportInvoicePdf(inv.id, inv.invoiceNumber, {
+        inline: action === 'VIEW',
+        action,
+      });
+      setFeedback(formatPdfActionFeedback('invoice', result));
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Unable to process paid invoice PDF.');
     } finally {
       setBusyPdfInvoiceId(null);
     }
@@ -267,13 +279,49 @@ export const RentManagementScreen: React.FC = () => {
               <Text style={styles.amtDue}>Due: {formatINR(inv.balanceDue)}</Text>
             </View>
 
-            <AppButton
-              label="Download Invoice PDF"
-              variant="secondary"
-              onPress={() => handleDownloadInvoicePdf(inv)}
-              loading={busyPdfInvoiceId === inv.id}
-              testID={`owner-invoice-pdf-${inv.id}`}
-            />
+            {inv.status === 'PAID' ? (
+              <>
+                <View style={styles.rowTwo}>
+                  <View style={styles.half}>
+                    <AppButton
+                      label="View Invoice PDF"
+                      variant="secondary"
+                      onPress={() => void handleInvoicePdfAction(inv, 'VIEW')}
+                      loading={busyPdfInvoiceId === `${inv.id}-VIEW`}
+                      testID={`owner-invoice-view-pdf-${inv.id}`}
+                    />
+                  </View>
+                  <View style={styles.half}>
+                    <AppButton
+                      label="Download Invoice PDF"
+                      onPress={() => void handleInvoicePdfAction(inv, 'DOWNLOAD')}
+                      loading={busyPdfInvoiceId === `${inv.id}-DOWNLOAD`}
+                      testID={`owner-invoice-pdf-${inv.id}`}
+                    />
+                  </View>
+                </View>
+                <View style={styles.rowTwo}>
+                  <View style={styles.half}>
+                    <AppButton
+                      label="Share Invoice PDF"
+                      variant="secondary"
+                      onPress={() => void handleInvoicePdfAction(inv, 'SHARE')}
+                      loading={busyPdfInvoiceId === `${inv.id}-SHARE`}
+                      testID={`owner-invoice-share-pdf-${inv.id}`}
+                    />
+                  </View>
+                  <View style={styles.half}>
+                    <AppButton
+                      label="Print Invoice PDF"
+                      variant="secondary"
+                      onPress={() => void handleInvoicePdfAction(inv, 'PRINT')}
+                      loading={busyPdfInvoiceId === `${inv.id}-PRINT`}
+                      testID={`owner-invoice-print-pdf-${inv.id}`}
+                    />
+                  </View>
+                </View>
+              </>
+            ) : null}
 
             {inv.status !== 'PAID' && inv.status !== 'CANCELLED' ? (
               <View style={styles.rowTwo}>
