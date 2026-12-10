@@ -292,7 +292,7 @@ public class VerifiedPaymentService {
     @Transactional
     public PaymentSubmissionResponse confirmSubmission(
             UUID submissionId, UUID ownerId, ConfirmPaymentSubmissionRequest request) {
-        PaymentSubmission submission = submissionRepository.findByIdAndOwnerId(submissionId, ownerId)
+        PaymentSubmission submission = submissionRepository.findOwnedForUpdate(submissionId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment submission not found for this owner"));
         if (submission.getStatus() != PaymentSubmissionStatus.PENDING_VERIFICATION) {
             throw new BadRequestException("Submission is already " + submission.getStatus().name());
@@ -387,7 +387,7 @@ public class VerifiedPaymentService {
     @Transactional
     public PaymentSubmissionResponse rejectSubmission(
             UUID submissionId, UUID ownerId, RejectPaymentSubmissionRequest request) {
-        PaymentSubmission submission = submissionRepository.findByIdAndOwnerId(submissionId, ownerId)
+        PaymentSubmission submission = submissionRepository.findOwnedForUpdate(submissionId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment submission not found for this owner"));
         if (submission.getStatus() != PaymentSubmissionStatus.PENDING_VERIFICATION) {
             throw new BadRequestException("Submission is already " + submission.getStatus().name());

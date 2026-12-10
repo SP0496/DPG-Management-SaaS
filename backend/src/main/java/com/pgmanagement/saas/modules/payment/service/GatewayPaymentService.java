@@ -52,12 +52,17 @@ import com.pgmanagement.saas.shared.exception.BadRequestException;
 import com.pgmanagement.saas.shared.exception.ConflictException;
 import com.pgmanagement.saas.shared.exception.ForbiddenException;
 import com.pgmanagement.saas.shared.exception.ResourceNotFoundException;
+import com.pgmanagement.saas.shared.exception.ServiceUnavailableException;
 import com.pgmanagement.saas.shared.exception.UnauthorizedException;
 import com.pgmanagement.saas.shared.util.MoneyUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -71,6 +76,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -102,6 +108,11 @@ public class GatewayPaymentService {
     private final VerifiedPaymentService verifiedPaymentService;
     private final PaymentDocumentService paymentDocumentService;
     private final ObjectMapper objectMapper;
+    private final PlatformTransactionManager transactionManager;
+    private final EntityManager entityManager;
+
+    private static final EnumSet<RefundStatus> PENDING_REFUNDS =
+            EnumSet.of(RefundStatus.INITIATED, RefundStatus.PROCESSING);
 
     @Transactional(readOnly = true)
     public GatewayPaymentSummaryResponse getResidentPaymentSummary(UUID invoiceId, UUID residentId) {
@@ -166,21 +177,51 @@ public class GatewayPaymentService {
                 .build();
     }
 
-    @Transactional
     public PaymentOrderResponse createAndInitiateOrder(UUID residentId, CreateGatewayOrderRequest request) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        CheckoutReservation reservation = transaction.execute(status -> reserveCheckout(residentId, request));
+        if (reservation.existing() != null) {
+            return reservation.existing();
+        }
+
+        // Keep the reservation if the provider response is lost; reconciliation uses the same transaction ID.
+        PaymentGatewayProvider.GatewayInitiationResult result = gatewayProvider.initiatePayment(reservation.command());
+        return transaction.execute(status -> {
+            PaymentOrder order = lockOrderWithInvoice(reservation.orderId());
+            if (!order.isProviderClosed() && (order.getStatus() == GatewayPaymentStatus.CREATED
+                    || order.getStatus() == GatewayPaymentStatus.PROCESSING)) {
+                String previous = order.getStatus().name();
+                order.setProviderAccessKey(result.accessKey());
+                order.setCheckoutUrl(result.checkoutUrl());
+                order.setUpiIntentUrl(result.upiIntentUrl());
+                if (order.getStatus() == GatewayPaymentStatus.CREATED) {
+                    order.setStatus(GatewayPaymentStatus.PENDING);
+                }
+                recordAudit(order, Role.RESIDENT, residentId, "GATEWAY_ORDER_CREATED",
+                        previous, order.getStatus().name(), null);
+            }
+            return mapOrder(order);
+        });
+    }
+
+    private CheckoutReservation reserveCheckout(UUID residentId, CreateGatewayOrderRequest request) {
+        RentInvoice invoice = invoiceService.lockInvoice(request.getInvoiceId());
+        if (!invoice.getResidentId().equals(residentId)) {
+            throw new ResourceNotFoundException("Invoice not found for this resident");
+        }
         String idempotencyKey = request.getIdempotencyKey().trim();
         Optional<PaymentOrder> existingByKey = orderRepository.findByIdempotencyKey(idempotencyKey);
         if (existingByKey.isPresent()) {
             PaymentOrder existing = existingByKey.get();
-            if (!existing.getResidentId().equals(residentId)) {
-                throw new ConflictException("Idempotency key belongs to a different resident");
+            if (!existing.getResidentId().equals(residentId) || !existing.getInvoiceId().equals(invoice.getId())) {
+                throw new ConflictException("Idempotency key belongs to a different checkout");
             }
-            return mapOrder(existing);
+            return new CheckoutReservation(null, null, mapOrder(existing));
         }
 
-        RentInvoice invoice = invoiceRepository.findByIdAndResidentId(request.getInvoiceId(), residentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found for this resident"));
-
+        if (!gatewayProvider.isConfigured()) {
+            throw new ServiceUnavailableException("Payment gateway is not configured");
+        }
         if (invoice.getStatus() == InvoiceStatus.PAID || invoice.getStatus() == InvoiceStatus.CANCELLED) {
             throw new BadRequestException("Invoice is already " + invoice.getStatus().name());
         }
@@ -200,41 +241,31 @@ public class GatewayPaymentService {
         OwnerProfile ownerProfile = ownerProfileRepository.findByUserId(invoice.getOwnerId()).orElse(null);
         validateOwnerOnboarding(ownerProfile);
 
-        // Reconcile any active non-terminal orders for this invoice before creating a new one
-        List<PaymentOrder> openOrders = orderRepository.findAllByInvoiceIdAndStatusIn(
-                invoice.getId(),
-                EnumSet.of(GatewayPaymentStatus.CREATED, GatewayPaymentStatus.PENDING, GatewayPaymentStatus.PROCESSING)
-        );
+        if (refundRepository.existsByInvoiceIdAndStatusIn(invoice.getId(), PENDING_REFUNDS)) {
+            throw new ConflictException("A refund for this invoice is awaiting confirmation");
+        }
+        List<PaymentOrder> openOrders = orderRepository.findAllByInvoiceIdAndProviderClosedFalseAndStatusIn(
+                invoice.getId(), GatewayPaymentStatus.POSSIBLY_PAYABLE);
         for (PaymentOrder openOrder : openOrders) {
-            if (gatewayProvider.isConfigured() && openOrder.getProviderAccessKey() != null) {
-                try {
-                    PaymentGatewayProvider.GatewayTransactionResult remote =
-                            gatewayProvider.retrieveTransaction(openOrder.getMerchantTxnId());
-                    if (remote.found() && remote.mappedStatus() == GatewayPaymentStatus.SUCCESS) {
-                        applyGatewayOutcomeLocked(openOrder.getId(), remote.mappedStatus(), remote.providerPaymentId(),
-                                remote.bankRefNum(), remote.amountRupees(), remote.providerMode(),
-                                remote.errorMessage(), remote.settlementStatus(), remote.settlementReference(),
-                                "AUTO_RECONCILED_BEFORE_RETRY");
-                        throw new ConflictException("A previous payment for this invoice was already confirmed by the gateway");
-                    }
-                } catch (ConflictException ex) {
-                    throw ex;
-                } catch (RuntimeException ex) {
-                    log.debug("Pre-check transaction retrieve skipped for txn={}: {}", openOrder.getMerchantTxnId(), ex.getMessage());
-                }
+            PaymentGatewayProvider.GatewayTransactionResult remote;
+            try {
+                remote = gatewayProvider.retrieveTransaction(openOrder.getMerchantTxnId());
+            } catch (RuntimeException ex) {
+                throw new ConflictException("Could not verify whether the existing checkout is closed");
             }
-            if (openOrder.getStatus() == GatewayPaymentStatus.PROCESSING) {
-                throw new ConflictException("A payment attempt for this invoice is currently processing. Please wait for verification.");
+            if (!matchesOrder(openOrder, remote)) {
+                throw new ConflictException("An existing checkout is awaiting provider confirmation");
             }
-            openOrder.setStatus(GatewayPaymentStatus.CANCELLED);
-            openOrder.setSettlementStatus(GatewaySettlementStatus.NOT_APPLICABLE);
-            openOrder.setFailureReason("Superseded by newer checkout attempt");
-            orderRepository.save(openOrder);
+            if (remote.mappedStatus() == GatewayPaymentStatus.SUCCESS) {
+                PaymentOrder settled = applyProviderOutcome(openOrder, remote, "CHECKOUT_RECONCILIATION");
+                return new CheckoutReservation(null, null, mapOrder(settled));
+            }
+            if (!isProviderClosed(remote)) {
+                throw new ConflictException("An existing checkout is still payable");
+            }
+            applyProviderOutcome(openOrder, remote, "CHECKOUT_RECONCILIATION");
         }
 
-        // Re-read invoice after any reconciliation
-        invoice = invoiceRepository.findByIdAndResidentId(request.getInvoiceId(), residentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
         long outstandingPaise = Math.max(0L, resolveInvoiceTotalPaise(invoice) - resolveInvoicePaidPaise(invoice));
         if (outstandingPaise <= 0) {
             throw new ConflictException("No outstanding balance remains on this invoice");
@@ -282,39 +313,29 @@ public class GatewayPaymentService {
                 ? resident.getFullName().trim().replaceAll("[^a-zA-Z0-9 ._-]", "")
                 : "Resident";
 
-        PaymentGatewayProvider.GatewayInitiationResult initResult = gatewayProvider.initiatePayment(
-                new PaymentGatewayProvider.GatewayInitiationCommand(
-                        merchantTxnId,
-                        MoneyUtils.toRupees(outstandingPaise).setScale(2, RoundingMode.HALF_UP),
-                        productInfo,
-                        firstName,
-                        customerEmail,
-                        customerPhone,
-                        surl,
-                        furl,
-                        request.getPaymentMethod(),
-                        subMerchantId,
-                        splitJson,
-                        order.getId().toString(),
-                        invoice.getId().toString(),
-                        invoice.getOwnerId().toString(),
-                        residentId.toString(),
-                        invoice.getInvoiceNumber()
-                )
+        PaymentGatewayProvider.GatewayInitiationCommand command = new PaymentGatewayProvider.GatewayInitiationCommand(
+                merchantTxnId,
+                MoneyUtils.toRupees(outstandingPaise).setScale(2, RoundingMode.HALF_UP),
+                productInfo,
+                firstName,
+                customerEmail,
+                customerPhone,
+                surl,
+                furl,
+                request.getPaymentMethod(),
+                subMerchantId,
+                splitJson,
+                order.getId().toString(),
+                invoice.getId().toString(),
+                invoice.getOwnerId().toString(),
+                residentId.toString(),
+                invoice.getInvoiceNumber()
         );
+        return new CheckoutReservation(order.getId(), command, null);
+    }
 
-        order.setProviderAccessKey(initResult.accessKey());
-        order.setCheckoutUrl(initResult.checkoutUrl());
-        order.setUpiIntentUrl(initResult.upiIntentUrl());
-        order.setStatus(GatewayPaymentStatus.PENDING);
-        PaymentOrder saved = orderRepository.save(order);
-
-        recordAudit(saved, Role.RESIDENT, residentId, "GATEWAY_ORDER_CREATED",
-                GatewayPaymentStatus.CREATED.name(), GatewayPaymentStatus.PENDING.name(),
-                "Provider=" + saved.getProvider() + ", Method=" + saved.getSelectedMethod()
-                        + ", TxnId=" + saved.getMerchantTxnId() + ", AmountPaise=" + saved.getAmountPaise());
-
-        return mapOrder(saved);
+    private record CheckoutReservation(UUID orderId, PaymentGatewayProvider.GatewayInitiationCommand command,
+                                       PaymentOrderResponse existing) {
     }
 
     @Transactional
@@ -322,29 +343,17 @@ public class GatewayPaymentService {
         PaymentOrder order = orderRepository.findByIdAndResidentId(orderId, residentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment order not found for this resident"));
 
-        if (isTerminalStatus(order.getStatus())) {
+        if (!needsProviderVerification(order)) {
             return mapOrder(order);
         }
 
-        String hint = request.getOutcomeHint().trim().toUpperCase(Locale.ROOT);
         // Never mark SUCCESS from client return; always query authoritative gateway backend!
         if (gatewayProvider.isConfigured()) {
             try {
                 PaymentGatewayProvider.GatewayTransactionResult remote =
                         gatewayProvider.retrieveTransaction(order.getMerchantTxnId());
-                if (remote.found() && remote.mappedStatus() != GatewayPaymentStatus.PROCESSING) {
-                    PaymentOrder synced = applyGatewayOutcomeLocked(
-                            order.getId(),
-                            remote.mappedStatus(),
-                            remote.providerPaymentId(),
-                            remote.bankRefNum(),
-                            remote.amountRupees(),
-                            remote.providerMode(),
-                            remote.errorMessage(),
-                            remote.settlementStatus(),
-                            remote.settlementReference(),
-                            "CLIENT_RETURN_SERVER_VERIFY"
-                    );
+                if (matchesOrder(order, remote) && remote.mappedStatus() != GatewayPaymentStatus.PROCESSING) {
+                    PaymentOrder synced = applyProviderOutcome(order, remote, "CLIENT_RETURN_SERVER_VERIFY");
                     return mapOrder(synced);
                 }
             } catch (RuntimeException ex) {
@@ -352,30 +361,17 @@ public class GatewayPaymentService {
             }
         }
 
-        PaymentOrder locked = orderRepository.findByIdForUpdate(order.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Payment order not found"));
+        PaymentOrder locked = lockOrderWithInvoice(order.getId());
         if (isTerminalStatus(locked.getStatus())) {
             return mapOrder(locked);
         }
 
         String prev = locked.getStatus().name();
-        if ("CANCELLED".equals(hint) && locked.getStatus() == GatewayPaymentStatus.PENDING) {
-            locked.setStatus(GatewayPaymentStatus.CANCELLED);
-            locked.setSettlementStatus(GatewaySettlementStatus.NOT_APPLICABLE);
-            locked.setFailureReason(trimOrNull(request.getReason()) != null
-                    ? trimOrNull(request.getReason())
-                    : "Cancelled by resident");
-            PaymentOrder saved = orderRepository.save(locked);
-            recordAudit(saved, Role.RESIDENT, residentId, "GATEWAY_ORDER_CANCELLED", prev,
-                    saved.getStatus().name(), saved.getFailureReason());
-            return mapOrder(saved);
-        }
-
-        if (locked.getStatus() == GatewayPaymentStatus.CREATED || locked.getStatus() == GatewayPaymentStatus.PENDING) {
+        if (locked.getStatus() == GatewayPaymentStatus.PENDING) {
             locked.setStatus(GatewayPaymentStatus.PROCESSING);
             PaymentOrder saved = orderRepository.save(locked);
             recordAudit(saved, Role.RESIDENT, residentId, "GATEWAY_CLIENT_RETURNED", prev,
-                    saved.getStatus().name(), "Awaiting authoritative backend verification (" + hint + ")");
+                    saved.getStatus().name(), "Awaiting authoritative backend verification (" + request.getOutcomeHint() + ")");
             return mapOrder(saved);
         }
         return mapOrder(locked);
@@ -384,25 +380,14 @@ public class GatewayPaymentService {
     @Transactional
     public PaymentOrderResponse getOrderStatusAndSync(UUID orderId, UUID userId, Role role, boolean forceSync) {
         PaymentOrder order = findScopedOrder(orderId, userId, role);
-        if (forceSync && !isTerminalStatus(order.getStatus()) && gatewayProvider.isConfigured()) {
+        if (forceSync && needsProviderVerification(order) && gatewayProvider.isConfigured()) {
             try {
                 PaymentGatewayProvider.GatewayTransactionResult remote =
                         gatewayProvider.retrieveTransaction(order.getMerchantTxnId());
-                if (remote.found() && (remote.mappedStatus() == GatewayPaymentStatus.SUCCESS
+                if (matchesOrder(order, remote) && (remote.mappedStatus() == GatewayPaymentStatus.SUCCESS
                         || remote.mappedStatus() == GatewayPaymentStatus.FAILED
                         || remote.mappedStatus() == GatewayPaymentStatus.CANCELLED)) {
-                    PaymentOrder updated = applyGatewayOutcomeLocked(
-                            order.getId(),
-                            remote.mappedStatus(),
-                            remote.providerPaymentId(),
-                            remote.bankRefNum(),
-                            remote.amountRupees(),
-                            remote.providerMode(),
-                            remote.errorMessage(),
-                            remote.settlementStatus(),
-                            remote.settlementReference(),
-                            "STATUS_POLL_VERIFY"
-                    );
+                    PaymentOrder updated = applyProviderOutcome(order, remote, "STATUS_POLL_VERIFY");
                     return mapOrder(updated);
                 }
             } catch (RuntimeException ex) {
@@ -449,14 +434,17 @@ public class GatewayPaymentService {
             return "IGNORED";
         }
 
-        Optional<PaymentOrder> optOrder = orderRepository.findByMerchantTxnIdForUpdate(txnId);
+        Optional<PaymentOrder> optOrder = orderRepository.findByMerchantTxnId(txnId);
         if (optOrder.isEmpty()) {
             saveWebhookEvent(eventKey, eventType, txnId, easepayId, true,
                     "IGNORED", rawBody, "Order not found for txnid=" + txnId);
             return "IGNORED";
         }
 
-        PaymentOrder order = optOrder.get();
+        PaymentOrder order = lockOrderWithInvoice(optOrder.get().getId());
+        if (webhookEventRepository.existsByEventKey(eventKey)) {
+            return "DUPLICATE";
+        }
         if (payload.udf3() != null && !payload.udf3().isBlank() && !payload.udf3().equals(order.getOwnerId().toString())) {
             saveWebhookEvent(eventKey, eventType, txnId, easepayId, true,
                     "FAILED", rawBody, "Owner ID mismatch in webhook metadata");
@@ -464,6 +452,12 @@ public class GatewayPaymentService {
         }
 
         try {
+            if (payload.mappedStatus() == GatewayPaymentStatus.REFUNDED
+                    || payload.mappedStatus() == GatewayPaymentStatus.PARTIALLY_REFUNDED) {
+                reconcilePendingRefunds(refundRepository.findAllByPaymentOrderIdOrderByCreatedAtDesc(order.getId())
+                        .stream().filter(refund -> PENDING_REFUNDS.contains(refund.getStatus())).toList());
+                return "PROCESSED";
+            }
             applyGatewayOutcomeLocked(
                     order.getId(),
                     payload.mappedStatus(),
@@ -485,18 +479,67 @@ public class GatewayPaymentService {
         }
     }
 
-    @Transactional
     public PaymentRefundResponse initiateRefund(UUID orderId, UUID ownerId, InitiateRefundRequest request) {
-        PaymentOrder order = orderRepository.findByIdForUpdate(orderId)
-                .orElseThrow(() -> new ResourceNotFoundException("Payment order not found"));
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        RefundReservation reservation = transaction.execute(status -> reserveRefund(orderId, ownerId, request));
+        PaymentGatewayProvider.GatewayRefundResult result = gatewayProvider.initiateRefund(reservation.command());
+        PaymentRefundResponse response = transaction.execute(status -> {
+            PaymentOrder order = lockOrderWithInvoice(orderId);
+            PaymentRefund refund = refundRepository.findById(reservation.refundId()).orElseThrow();
+            if (PENDING_REFUNDS.contains(refund.getStatus())) {
+                if (result.providerRefundId() != null) {
+                    refund.setProviderRefundId(result.providerRefundId());
+                }
+                refund.setProviderResponse(result.rawResponse());
+                refund.setStatus(result.accepted() ? RefundStatus.PROCESSING : RefundStatus.FAILED);
+                recordAudit(order, Role.OWNER, ownerId,
+                        result.accepted() ? "GATEWAY_REFUND_INITIATED" : "GATEWAY_REFUND_FAILED",
+                        RefundStatus.INITIATED.name(), refund.getStatus().name(),
+                        "RefundId=" + refund.getMerchantRefundId());
+                if (result.accepted()) {
+                    notificationService.createNotification(order.getResidentId(), ownerId,
+                            "Rent Payment Refund Initiated",
+                            "Refund of " + MoneyUtils.formatInrFromPaise(refund.getAmountPaise())
+                                    + " for transaction " + order.getMerchantTxnId() + " has been initiated.",
+                            NotificationType.PAYMENT, orderId, "GATEWAY_PAYMENT_REFUNDED", orderId);
+                }
+            }
+            return mapRefund(refund);
+        });
+        if (!result.accepted()) {
+            throw new BadRequestException("Gateway refund rejected: " + result.message());
+        }
+        if (result.status() == RefundStatus.SUCCESS) {
+            reconcileRefund(reservation.refundId(), orderId, reservation.command().providerPaymentId(),
+                    reservation.command().merchantRefundId());
+            return mapRefund(refundRepository.findById(reservation.refundId()).orElseThrow());
+        }
+        return response;
+    }
+
+    private RefundReservation reserveRefund(UUID orderId, UUID ownerId, InitiateRefundRequest request) {
+        PaymentOrder order = lockOrderWithInvoice(orderId);
         if (!order.getOwnerId().equals(ownerId)) {
             throw new ResourceNotFoundException("Payment order not found for this owner");
+        }
+        if (!gatewayProvider.isConfigured()) {
+            throw new ServiceUnavailableException("Payment gateway is not configured");
         }
         if (order.getStatus() != GatewayPaymentStatus.SUCCESS
                 && order.getStatus() != GatewayPaymentStatus.PARTIALLY_REFUNDED) {
             throw new BadRequestException("Only confirmed successful gateway payments can be refunded");
         }
 
+        if (order.getPaymentId() == null || trimOrNull(order.getProviderPaymentId()) == null) {
+            throw new BadRequestException("Confirmed gateway payment reference is required for refunds");
+        }
+        if (orderRepository.existsByInvoiceIdAndProviderClosedFalseAndStatusIn(
+                order.getInvoiceId(), GatewayPaymentStatus.POSSIBLY_PAYABLE)) {
+            throw new ConflictException("An existing gateway checkout must be resolved before issuing a refund");
+        }
+        if (refundRepository.existsByInvoiceIdAndStatusIn(order.getInvoiceId(), PENDING_REFUNDS)) {
+            throw new ConflictException("A refund for this invoice is already awaiting confirmation");
+        }
         long refundablePaise = Math.max(0L, order.getAmountPaise() - order.getRefundedAmountPaise());
         if (refundablePaise <= 0) {
             throw new BadRequestException("Payment is already fully refunded");
@@ -528,64 +571,85 @@ public class GatewayPaymentService {
                 .initiatedByUserId(ownerId)
                 .build());
 
-        PaymentGatewayProvider.GatewayRefundResult result = gatewayProvider.initiateRefund(
-                new PaymentGatewayProvider.GatewayRefundCommand(
-                        merchantRefundId,
-                        order.getMerchantTxnId(),
-                        order.getProviderPaymentId(),
-                        refundRupees,
-                        MoneyUtils.toRupees(order.getAmountPaise()).setScale(2, RoundingMode.HALF_UP),
-                        resident != null ? resident.getEmail() : null,
-                        resident != null ? resident.getPhone() : null,
-                        request.getReason().trim()
-                )
+        PaymentGatewayProvider.GatewayRefundCommand command = new PaymentGatewayProvider.GatewayRefundCommand(
+                merchantRefundId, order.getMerchantTxnId(), order.getProviderPaymentId(), refundRupees,
+                MoneyUtils.toRupees(order.getAmountPaise()).setScale(2, RoundingMode.HALF_UP),
+                resident != null ? resident.getEmail() : null, resident != null ? resident.getPhone() : null,
+                request.getReason().trim()
         );
+        return new RefundReservation(refund.getId(), command);
+    }
 
-        refund.setProviderRefundId(result.providerRefundId());
-        refund.setStatus(result.status());
-        refund.setProviderResponse(result.rawResponse());
-        if (result.status() == RefundStatus.SUCCESS) {
-            refund.setRefundedAt(Instant.now());
+    private record RefundReservation(UUID refundId, PaymentGatewayProvider.GatewayRefundCommand command) {
+    }
+
+    private void reconcileRefund(UUID refundId, UUID orderId, String providerPaymentId, String merchantRefundId) {
+        PaymentGatewayProvider.GatewayRefundVerification verified;
+        try {
+            verified = gatewayProvider.retrieveRefund(providerPaymentId, merchantRefundId);
+        } catch (RuntimeException ex) {
+            log.warn("Refund status lookup failed for {}", refundId);
+            return;
         }
-        PaymentRefund savedRefund = refundRepository.save(refund);
-
-        if (result.accepted()) {
-            String prevStatus = order.getStatus().name();
-            long nextRefunded = order.getRefundedAmountPaise() + refundPaise;
-            order.setRefundedAmountPaise(nextRefunded);
-            boolean fullRefund = nextRefunded >= order.getAmountPaise();
-            order.setStatus(fullRefund ? GatewayPaymentStatus.REFUNDED : GatewayPaymentStatus.PARTIALLY_REFUNDED);
-            orderRepository.save(order);
-
-            if (order.getPaymentId() != null) {
-                paymentRepository.findById(order.getPaymentId()).ifPresent(p -> {
-                    p.setStatus(fullRefund ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED);
-                    paymentRepository.save(p);
-                });
+        if (verified == null || PENDING_REFUNDS.contains(verified.status())) {
+            return;
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            PaymentOrder order = lockOrderWithInvoice(orderId);
+            PaymentRefund refund = refundRepository.findById(refundId).orElseThrow();
+            if (!PENDING_REFUNDS.contains(refund.getStatus())) {
+                return;
             }
+            if (verified.amountRupees() == null
+                    || verified.amountRupees().compareTo(MoneyUtils.toRupees(refund.getAmountPaise())) != 0
+                    || (refund.getProviderRefundId() != null
+                        && !refund.getProviderRefundId().equals(verified.providerRefundId()))) {
+                log.warn("Refund verification failed identity or amount checks for {}", refundId);
+                return;
+            }
+            refund.setProviderRefundId(verified.providerRefundId());
+            refund.setProviderResponse(verified.rawResponse());
+            refund.setStatus(verified.status());
+            if (verified.status() == RefundStatus.SUCCESS) {
+                refund.setRefundedAt(Instant.now());
+                if (!refund.isLedgerApplied()) {
+                    applyVerifiedRefund(order, refund);
+                }
+            } else if (refund.isLedgerApplied()) {
+                log.error("Previously posted legacy refund {} failed at the provider and requires ledger review", refundId);
+            }
+        });
+    }
 
-            invoiceService.revertPayment(order.getInvoiceId(), ownerId, MoneyUtils.toRupees(refundPaise));
-            recordAudit(order, Role.OWNER, ownerId, "GATEWAY_REFUND_INITIATED", prevStatus,
-                    order.getStatus().name(), "RefundId=" + merchantRefundId + ", AmountPaise=" + refundPaise);
-
-            notificationService.createNotification(
-                    order.getResidentId(),
-                    ownerId,
-                    "Rent Payment Refund Initiated",
-                    "Refund of " + MoneyUtils.formatInrFromPaise(refundPaise)
-                            + " for transaction " + order.getMerchantTxnId() + " has been initiated.",
-                    NotificationType.PAYMENT,
-                    order.getId(),
-                    "GATEWAY_PAYMENT_REFUNDED",
-                    order.getId()
-            );
-        } else {
-            recordAudit(order, Role.OWNER, ownerId, "GATEWAY_REFUND_FAILED", order.getStatus().name(),
-                    order.getStatus().name(), result.message());
-            throw new BadRequestException("Gateway refund rejected: " + result.message());
+    private void applyVerifiedRefund(PaymentOrder order, PaymentRefund refund) {
+        long refunded = Math.addExact(order.getRefundedAmountPaise(), refund.getAmountPaise());
+        if (refunded > order.getAmountPaise()) {
+            throw new ConflictException("Confirmed refunds exceed the original payment");
         }
+        Payment payment = paymentRepository.findById(order.getPaymentId()).orElseThrow();
+        boolean fullyRefunded = refunded == order.getAmountPaise();
+        String previous = order.getStatus().name();
+        order.setRefundedAmountPaise(refunded);
+        order.setStatus(fullyRefunded ? GatewayPaymentStatus.REFUNDED : GatewayPaymentStatus.PARTIALLY_REFUNDED);
+        payment.setStatus(fullyRefunded ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED);
+        invoiceService.revertPayment(order.getInvoiceId(), order.getOwnerId(), MoneyUtils.toRupees(refund.getAmountPaise()));
+        refund.setLedgerApplied(true);
+        recordAudit(order, Role.OWNER, order.getOwnerId(), "GATEWAY_REFUND_CONFIRMED", previous,
+                order.getStatus().name(), "RefundId=" + refund.getMerchantRefundId());
+    }
 
-        return mapRefund(savedRefund);
+    private void reconcilePendingRefunds(List<PaymentRefund> refunds) {
+        for (PaymentRefund refund : refunds) {
+            try {
+                PaymentOrder order = orderRepository.findById(refund.getPaymentOrderId()).orElseThrow();
+                if (order.getProviderPaymentId() != null) {
+                    reconcileRefund(refund.getId(), order.getId(), order.getProviderPaymentId(),
+                            refund.getMerchantRefundId());
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Refund {} could not be reconciled", refund.getId());
+            }
+        }
     }
 
     @Transactional(readOnly = true)
@@ -597,28 +661,18 @@ public class GatewayPaymentService {
                 .toList();
     }
 
-    @Transactional
     public List<PaymentOrderResponse> reconcileOwnerOrders(UUID ownerId) {
         List<PaymentOrder> ownerOrders = orderRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId);
         if (gatewayProvider.isConfigured()) {
+            reconcilePendingRefunds(refundRepository.findAllByOwnerIdAndStatusIn(ownerId, PENDING_REFUNDS));
+            TransactionTemplate transaction = new TransactionTemplate(transactionManager);
             for (PaymentOrder order : ownerOrders) {
-                if (!isTerminalStatus(order.getStatus())) {
+                if (needsProviderVerification(order)) {
                     try {
                         PaymentGatewayProvider.GatewayTransactionResult remote =
                                 gatewayProvider.retrieveTransaction(order.getMerchantTxnId());
-                        if (remote.found()) {
-                            applyGatewayOutcomeLocked(
-                                    order.getId(),
-                                    remote.mappedStatus(),
-                                    remote.providerPaymentId(),
-                                    remote.bankRefNum(),
-                                    remote.amountRupees(),
-                                    remote.providerMode(),
-                                    remote.errorMessage(),
-                                    remote.settlementStatus(),
-                                    remote.settlementReference(),
-                                    "OWNER_RECONCILIATION"
-                            );
+                        if (matchesOrder(order, remote)) {
+                            transaction.executeWithoutResult(status -> applyProviderOutcome(order, remote, "OWNER_RECONCILIATION"));
                         }
                     } catch (RuntimeException ex) {
                         log.debug("Reconcile retrieve skipped for {}: {}", order.getMerchantTxnId(), ex.getMessage());
@@ -635,7 +689,8 @@ public class GatewayPaymentService {
                     if (item.merchantTxnId() == null) {
                         continue;
                     }
-                    orderRepository.findByMerchantTxnIdForUpdate(item.merchantTxnId()).ifPresent(ord -> {
+                    transaction.executeWithoutResult(status ->
+                            orderRepository.findByMerchantTxnIdForUpdate(item.merchantTxnId()).ifPresent(ord -> {
                         if (ord.getOwnerId().equals(ownerId)
                                 && (ord.getStatus() == GatewayPaymentStatus.SUCCESS
                                 || ord.getStatus() == GatewayPaymentStatus.PARTIALLY_REFUNDED)) {
@@ -654,7 +709,7 @@ public class GatewayPaymentService {
                                 });
                             }
                         }
-                    });
+                    }));
                 }
             }
         }
@@ -663,31 +718,21 @@ public class GatewayPaymentService {
                 .toList();
     }
 
-    @Transactional
     public int reconcileAllNonTerminalOrders() {
         if (!gatewayProvider.isConfigured()) {
             return 0;
         }
-        List<PaymentOrder> openOrders = orderRepository.findAllByStatusInOrderByCreatedAtAsc(
-                EnumSet.of(GatewayPaymentStatus.CREATED, GatewayPaymentStatus.PENDING, GatewayPaymentStatus.PROCESSING));
+        reconcilePendingRefunds(refundRepository.findAllByStatusIn(PENDING_REFUNDS));
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        List<PaymentOrder> openOrders = orderRepository.findAllByProviderClosedFalseAndStatusInOrderByCreatedAtAsc(
+                GatewayPaymentStatus.POSSIBLY_PAYABLE);
         int updated = 0;
         for (PaymentOrder order : openOrders) {
             try {
                 PaymentGatewayProvider.GatewayTransactionResult remote =
                         gatewayProvider.retrieveTransaction(order.getMerchantTxnId());
-                if (remote.found()) {
-                    applyGatewayOutcomeLocked(
-                            order.getId(),
-                            remote.mappedStatus(),
-                            remote.providerPaymentId(),
-                            remote.bankRefNum(),
-                            remote.amountRupees(),
-                            remote.providerMode(),
-                            remote.errorMessage(),
-                            remote.settlementStatus(),
-                            remote.settlementReference(),
-                            "SCHEDULED_RECONCILIATION"
-                    );
+                if (matchesOrder(order, remote)) {
+                    transaction.executeWithoutResult(status -> applyProviderOutcome(order, remote, "SCHEDULED_RECONCILIATION"));
                     updated++;
                 }
             } catch (RuntimeException ex) {
@@ -712,6 +757,42 @@ public class GatewayPaymentService {
         return paymentDocumentService.downloadReceiptPdfForGatewayOrder(orderId, userId, role).bytes();
     }
 
+    private PaymentOrder lockOrderWithInvoice(UUID orderId) {
+        UUID invoiceId = orderRepository.findInvoiceId(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment order not found"));
+        invoiceService.lockInvoice(invoiceId);
+        PaymentOrder order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment order not found"));
+        // A caller may have loaded this entity before waiting for the invoice lock.
+        entityManager.refresh(order, LockModeType.PESSIMISTIC_WRITE);
+        return order;
+    }
+
+    private boolean needsProviderVerification(PaymentOrder order) {
+        return !order.isProviderClosed() && GatewayPaymentStatus.POSSIBLY_PAYABLE.contains(order.getStatus());
+    }
+
+    private boolean matchesOrder(PaymentOrder order, PaymentGatewayProvider.GatewayTransactionResult remote) {
+        return remote != null && remote.found() && order.getMerchantTxnId().equals(remote.merchantTxnId());
+    }
+
+    private boolean isProviderClosed(PaymentGatewayProvider.GatewayTransactionResult remote) {
+        // An unsuccessful payment attempt can still leave the hosted checkout usable.
+        return Set.of("expired", "payment_link_expired")
+                .contains(remote.rawStatus() == null ? "" : remote.rawStatus().trim().toLowerCase(Locale.ROOT));
+    }
+
+    private PaymentOrder applyProviderOutcome(PaymentOrder order, PaymentGatewayProvider.GatewayTransactionResult remote,
+                                              String source) {
+        PaymentOrder updated = applyGatewayOutcomeLocked(order.getId(), remote.mappedStatus(),
+                remote.providerPaymentId(), remote.bankRefNum(), remote.amountRupees(), remote.providerMode(),
+                remote.errorMessage(), remote.settlementStatus(), remote.settlementReference(), source);
+        if (isProviderClosed(remote) && updated.getPaymentId() == null) {
+            updated.setProviderClosed(true);
+        }
+        return updated;
+    }
+
     protected PaymentOrder applyGatewayOutcomeLocked(
             UUID orderId,
             GatewayPaymentStatus incomingStatus,
@@ -723,8 +804,7 @@ public class GatewayPaymentService {
             GatewaySettlementStatus settlementStatus,
             String settlementReference,
             String source) {
-        PaymentOrder order = orderRepository.findByIdForUpdate(orderId)
-                .orElseThrow(() -> new ResourceNotFoundException("Payment order not found"));
+        PaymentOrder order = lockOrderWithInvoice(orderId);
 
         if (providerPaymentId != null && !providerPaymentId.isBlank()) {
             order.setProviderPaymentId(providerPaymentId);
@@ -760,19 +840,25 @@ public class GatewayPaymentService {
         }
 
         if (incomingStatus == GatewayPaymentStatus.SUCCESS) {
-            if (incomingAmountRupees != null) {
-                long incomingPaise = MoneyUtils.toPaise(incomingAmountRupees);
-                if (incomingPaise != order.getAmountPaise()) {
-                    recordAudit(order, Role.OWNER, order.getOwnerId(), "GATEWAY_AMOUNT_MISMATCH",
-                            order.getStatus().name(), GatewayPaymentStatus.FAILED.name(),
-                            "ExpectedPaise=" + order.getAmountPaise() + ", ReceivedPaise=" + incomingPaise);
-                    order.setStatus(GatewayPaymentStatus.FAILED);
-                    order.setSettlementStatus(GatewaySettlementStatus.NOT_APPLICABLE);
-                    order.setFailureReason("Gateway amount mismatch detected during backend verification");
-                    PaymentOrder failedOrder = orderRepository.save(order);
-                    automatedNotificationService.notifyGatewayFailure(failedOrder);
-                    return failedOrder;
-                }
+            RentInvoice invoice = invoiceService.lockInvoice(order.getInvoiceId());
+            long outstanding = resolveInvoiceTotalPaise(invoice) - resolveInvoicePaidPaise(invoice);
+            if (order.isProviderClosed() || invoice.getStatus() == InvoiceStatus.CANCELLED
+                    || outstanding != order.getAmountPaise()) {
+                throw new ConflictException("Gateway payment requires reconciliation because the checkout is stale");
+            }
+            if (incomingAmountRupees == null) {
+                throw new ConflictException("Gateway payment amount could not be verified");
+            }
+            if (incomingAmountRupees.compareTo(MoneyUtils.toRupees(order.getAmountPaise())) != 0) {
+                recordAudit(order, Role.OWNER, order.getOwnerId(), "GATEWAY_AMOUNT_MISMATCH",
+                        order.getStatus().name(), GatewayPaymentStatus.FAILED.name(),
+                        "ExpectedPaise=" + order.getAmountPaise() + ", ReceivedRupees=" + incomingAmountRupees);
+                order.setStatus(GatewayPaymentStatus.FAILED);
+                order.setSettlementStatus(GatewaySettlementStatus.NOT_APPLICABLE);
+                order.setFailureReason("Gateway amount mismatch detected during backend verification");
+                PaymentOrder failedOrder = orderRepository.save(order);
+                automatedNotificationService.notifyGatewayFailure(failedOrder);
+                return failedOrder;
             }
 
             // Double-guard against duplicate ledger entry
@@ -786,7 +872,7 @@ public class GatewayPaymentService {
             String prevStatus = order.getStatus().name();
             Instant now = Instant.now();
             BigDecimal paidRupees = MoneyUtils.toRupees(order.getAmountPaise());
-            RentInvoice updatedInvoice = invoiceService.applyPayment(order.getInvoiceId(), order.getOwnerId(), paidRupees);
+            RentInvoice updatedInvoice = invoiceService.applyGatewayPayment(order.getInvoiceId(), order.getOwnerId(), paidRupees);
 
             PaymentMethod ledgerMethod = resolveLedgerPaymentMethod(order.getSelectedMethod(), providerMode);
             String reference = firstNonBlank(bankRefNum, providerPaymentId, order.getMerchantTxnId());
@@ -957,6 +1043,10 @@ public class GatewayPaymentService {
         User resident = userRepository.findById(order.getResidentId()).orElse(null);
         RentInvoice invoice = invoiceRepository.findById(order.getInvoiceId()).orElse(null);
 
+        boolean canResumeCheckout = !order.isProviderClosed() && !isTerminalStatus(order.getStatus())
+                && invoice != null && invoice.getStatus() != InvoiceStatus.CANCELLED
+                && resolveInvoiceTotalPaise(invoice) - resolveInvoicePaidPaise(invoice) == order.getAmountPaise();
+
         return PaymentOrderResponse.builder()
                 .id(order.getId())
                 .ownerId(order.getOwnerId())
@@ -993,8 +1083,8 @@ public class GatewayPaymentService {
                 .subMerchantId(order.getSubMerchantId())
                 .receiptNumber(order.getReceiptNumber())
                 .failureReason(order.getFailureReason())
-                .checkoutUrl(order.getCheckoutUrl())
-                .upiIntentUrl(order.getUpiIntentUrl())
+                .checkoutUrl(canResumeCheckout ? order.getCheckoutUrl() : null)
+                .upiIntentUrl(canResumeCheckout ? order.getUpiIntentUrl() : null)
                 .callbackSchemePrefix(CALLBACK_SCHEME_PREFIX)
                 .paidAt(order.getPaidAt())
                 .expiresAt(order.getExpiresAt())

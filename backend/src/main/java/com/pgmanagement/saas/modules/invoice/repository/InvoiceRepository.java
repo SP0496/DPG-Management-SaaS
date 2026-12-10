@@ -32,6 +32,22 @@ public interface InvoiceRepository extends JpaRepository<RentInvoice, UUID> {
 
     List<RentInvoice> findAllByStatusIn(Collection<InvoiceStatus> statuses);
 
+    @Query("""
+            SELECT i.id FROM RentInvoice i
+            WHERE i.ownerId = :ownerId AND i.status IN :statuses
+            ORDER BY i.dueDate DESC, i.id
+            """)
+    List<UUID> findIdsByOwnerAndStatus(UUID ownerId, Collection<InvoiceStatus> statuses);
+
+    @Query("SELECT i.id FROM RentInvoice i WHERE i.status IN :statuses")
+    List<UUID> findIdsByStatus(Collection<InvoiceStatus> statuses);
+
+    @Query("""
+            SELECT i.id FROM RentInvoice i WHERE i.bookingId = :bookingId
+            AND i.billingMonth = :month AND i.status <> :status
+            """)
+    Optional<UUID> findActiveBillingId(UUID bookingId, LocalDate month, InvoiceStatus status);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM RentInvoice i WHERE i.id = :id")
     Optional<RentInvoice> findByIdForUpdate(@Param("id") UUID id);

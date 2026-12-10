@@ -96,6 +96,12 @@ public interface PaymentGatewayProvider {
     ) {
     }
 
+    GatewayRefundVerification retrieveRefund(String providerPaymentId, String merchantRefundId);
+
+    record GatewayRefundVerification(String providerRefundId, RefundStatus status, BigDecimal amountRupees,
+                                     String rawResponse) {
+    }
+
     record GatewayRefundCommand(
             String merchantRefundId,
             String merchantTxnId,

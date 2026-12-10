@@ -130,4 +130,7 @@ public class PaymentOrder extends BaseAuditEntity {
 
     @Column(name = "expires_at")
     private Instant expiresAt;
+
+    @Column(name = "provider_closed", nullable = false)
+    private boolean providerClosed;
 }

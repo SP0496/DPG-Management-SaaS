@@ -75,4 +75,7 @@ public class PaymentRefund extends BaseAuditEntity {
 
     @Column(name = "refunded_at")
     private Instant refundedAt;
+
+    @Column(name = "ledger_applied", nullable = false)
+    private boolean ledgerApplied;
 }

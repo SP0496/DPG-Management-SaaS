@@ -35,7 +35,17 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, UUID
 
     List<PaymentOrder> findAllByResidentIdOrderByCreatedAtDesc(UUID residentId);
 
-    List<PaymentOrder> findAllByInvoiceIdAndStatusIn(UUID invoiceId, Collection<GatewayPaymentStatus> statuses);
+    @Query("SELECT o.invoiceId FROM PaymentOrder o WHERE o.id = :id")
+    Optional<UUID> findInvoiceId(@Param("id") UUID id);
+
+    List<PaymentOrder> findAllByInvoiceIdAndProviderClosedFalseAndStatusIn(
+            UUID invoiceId, Collection<GatewayPaymentStatus> statuses);
+
+    List<PaymentOrder> findAllByProviderClosedFalseAndStatusInOrderByCreatedAtAsc(
+            Collection<GatewayPaymentStatus> statuses);
+
+    boolean existsByInvoiceIdAndProviderClosedFalseAndStatusIn(
+            UUID invoiceId, Collection<GatewayPaymentStatus> statuses);
 
     List<PaymentOrder> findAllByStatusInOrderByCreatedAtAsc(Collection<GatewayPaymentStatus> statuses);
 }

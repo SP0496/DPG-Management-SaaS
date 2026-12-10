@@ -20,16 +20,12 @@ import com.pgmanagement.saas.modules.notification.service.NotificationService;
 import com.pgmanagement.saas.modules.owner.entity.OwnerProfile;
 import com.pgmanagement.saas.modules.owner.repository.OwnerProfileRepository;
 import com.pgmanagement.saas.modules.payment.entity.GatewayPaymentStatus;
-import com.pgmanagement.saas.modules.payment.entity.GatewaySettlementStatus;
-import com.pgmanagement.saas.modules.payment.entity.PaymentAuditLog;
-import com.pgmanagement.saas.modules.payment.entity.PaymentOrder;
-import com.pgmanagement.saas.modules.payment.gateway.PaymentGatewayProvider;
-import com.pgmanagement.saas.modules.payment.repository.PaymentAuditLogRepository;
 import com.pgmanagement.saas.modules.payment.repository.PaymentOrderRepository;
 import com.pgmanagement.saas.modules.payment.service.GatewayPaymentService;
 import com.pgmanagement.saas.modules.property.entity.Property;
 import com.pgmanagement.saas.modules.property.repository.PropertyRepository;
 import com.pgmanagement.saas.modules.users.entity.Role;
+import com.pgmanagement.saas.shared.exception.ConflictException;
 import com.pgmanagement.saas.shared.util.MoneyUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -74,8 +70,6 @@ public class RentAutomationService {
     private final InvoiceRepository invoiceRepository;
     private final InvoiceItemRepository invoiceItemRepository;
     private final PaymentOrderRepository paymentOrderRepository;
-    private final PaymentAuditLogRepository paymentAuditLogRepository;
-    private final PaymentGatewayProvider gatewayProvider;
     private final GatewayPaymentService gatewayPaymentService;
     private final EffectiveRentResolver effectiveRentResolver;
     private final RentBillingCalculator calculator;
@@ -293,7 +287,7 @@ public class RentAutomationService {
                 return;
             }
 
-            Optional<RentInvoice> existingOpt = invoiceRepository.findByBookingIdAndBillingMonthAndStatusNot(
+            Optional<UUID> existingOpt = invoiceRepository.findActiveBillingId(
                     booking.getId(), checkOutMonth, InvoiceStatus.CANCELLED);
 
             if (existingOpt.isEmpty()) {
@@ -301,8 +295,8 @@ public class RentAutomationService {
                 return;
             }
 
-            RentInvoice locked = invoiceRepository.findByIdForUpdate(existingOpt.get().getId()).orElse(null);
-            if (locked == null) {
+            RentInvoice locked = invoiceRepository.findByIdForUpdate(existingOpt.get()).orElse(null);
+            if (locked == null || locked.getStatus() == InvoiceStatus.CANCELLED) {
                 return;
             }
             // Safeguard: NEVER alter paid or partially-paid historical records
@@ -318,10 +312,8 @@ public class RentAutomationService {
                 return;
             }
 
-            boolean ordersSafe = cancelStaleOpenOrdersBeforeAmountChange(
-                    locked, "Cancelled automatically due to final checkout rent proration");
-            if (!ordersSafe) {
-                return;
+            if (!checkoutIsResolved(locked)) {
+                throw new ConflictException("Resolve the existing payment checkout before prorating final rent");
             }
 
             long nextTaxPaise = calculator.calculateTaxPaise(
@@ -352,16 +344,16 @@ public class RentAutomationService {
 
     public OverdueEvaluationResult evaluateOverdueAndLateFees(LocalDate asOfDate) {
         LocalDate today = asOfDate != null ? asOfDate : LocalDate.now(INDIA_ZONE);
-        List<RentInvoice> openInvoices = invoiceRepository.findAllByStatusIn(
+        List<UUID> openInvoiceIds = invoiceRepository.findIdsByStatus(
                 List.of(InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE));
 
         int overdueCount = 0;
         int lateFeeCount = 0;
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
 
-        for (RentInvoice candidate : openInvoices) {
+        for (UUID candidateId : openInvoiceIds) {
             OverdueEvaluationResult single = tx.execute(status -> {
-                RentInvoice invoice = invoiceRepository.findByIdForUpdate(candidate.getId()).orElse(null);
+                RentInvoice invoice = invoiceRepository.findByIdForUpdate(candidateId).orElse(null);
                 if (invoice == null
                         || invoice.getStatus() == InvoiceStatus.PAID
                         || invoice.getStatus() == InvoiceStatus.CANCELLED) {
@@ -388,9 +380,7 @@ public class RentAutomationService {
                         && invoice.getLateFeeAppliedAt() == null
                         && invoice.getPenaltyFeePaise() == 0L
                         && outstandingBeforeFee > 0L) {
-                    boolean ordersSafe = cancelStaleOpenOrdersBeforeAmountChange(
-                            invoice, "Cancelled automatically due to overdue late fee application");
-                    if (ordersSafe) {
+                    if (checkoutIsResolved(invoice)) {
                         long lateFeePaise = MoneyUtils.toPaise(property.getLateFeeAmount());
                         long nextTotalPaise = resolveTotalPaise(invoice) + lateFeePaise;
                         invoice.setPenaltyFeePaise(lateFeePaise);
@@ -559,58 +549,9 @@ public class RentAutomationService {
         }
     }
 
-    /**
-     * Prevents an in-flight or outdated Easebuzz order from charging an obsolete amount
-     * when automated late fees or checkout proration adjust an unpaid invoice.
-     */
-    private boolean cancelStaleOpenOrdersBeforeAmountChange(RentInvoice invoice, String reason) {
-        List<PaymentOrder> openOrders = paymentOrderRepository.findAllByInvoiceIdAndStatusIn(
-                invoice.getId(),
-                EnumSet.of(GatewayPaymentStatus.CREATED, GatewayPaymentStatus.PENDING, GatewayPaymentStatus.PROCESSING));
-        if (openOrders.isEmpty()) {
-            return true;
-        }
-        for (PaymentOrder openOrder : openOrders) {
-            if (openOrder.getStatus() == GatewayPaymentStatus.PROCESSING) {
-                log.info("Skipping amount mutation on invoice={} while order={} is PROCESSING",
-                        invoice.getId(), openOrder.getMerchantTxnId());
-                return false;
-            }
-            if (gatewayProvider.isConfigured() && openOrder.getProviderAccessKey() != null) {
-                try {
-                    PaymentGatewayProvider.GatewayTransactionResult remote =
-                            gatewayProvider.retrieveTransaction(openOrder.getMerchantTxnId());
-                    if (remote.found() && remote.mappedStatus() == GatewayPaymentStatus.SUCCESS) {
-                        log.info("Skipping late fee/mutation on invoice={} because gateway order={} already succeeded",
-                                invoice.getId(), openOrder.getMerchantTxnId());
-                        return false;
-                    }
-                } catch (RuntimeException ex) {
-                    log.debug("Gateway pre-check skipped for txn={}: {}", openOrder.getMerchantTxnId(), ex.getMessage());
-                }
-            }
-        }
-
-        for (PaymentOrder openOrder : openOrders) {
-            String prev = openOrder.getStatus().name();
-            openOrder.setStatus(GatewayPaymentStatus.CANCELLED);
-            openOrder.setSettlementStatus(GatewaySettlementStatus.NOT_APPLICABLE);
-            openOrder.setFailureReason(reason);
-            paymentOrderRepository.save(openOrder);
-            paymentAuditLogRepository.save(PaymentAuditLog.builder()
-                    .paymentOrderId(openOrder.getId())
-                    .invoiceId(invoice.getId())
-                    .ownerId(invoice.getOwnerId())
-                    .residentId(invoice.getResidentId())
-                    .actorUserId(invoice.getOwnerId())
-                    .actorRole(Role.OWNER.name())
-                    .action("GATEWAY_ORDER_CANCELLED_BY_BILLING_UPDATE")
-                    .previousStatus(prev)
-                    .newStatus(GatewayPaymentStatus.CANCELLED.name())
-                    .details(reason + " (oldAmountPaise=" + openOrder.getAmountPaise() + ")")
-                    .build());
-        }
-        return true;
+    private boolean checkoutIsResolved(RentInvoice invoice) {
+        return !paymentOrderRepository.existsByInvoiceIdAndProviderClosedFalseAndStatusIn(
+                invoice.getId(), GatewayPaymentStatus.POSSIBLY_PAYABLE);
     }
 
     private long resolveTotalPaise(RentInvoice invoice) {

@@ -24,6 +24,9 @@ import com.pgmanagement.saas.shared.exception.BadRequestException;
 import com.pgmanagement.saas.shared.exception.ResourceNotFoundException;
 import com.pgmanagement.saas.shared.util.MoneyUtils;
 import lombok.RequiredArgsConstructor;
+import com.pgmanagement.saas.modules.payment.entity.GatewayPaymentStatus;
+import com.pgmanagement.saas.modules.payment.repository.PaymentOrderRepository;
+import com.pgmanagement.saas.shared.exception.ConflictException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +48,7 @@ public class InvoiceService {
 
     private static final ZoneId INDIA_ZONE = ZoneId.of("Asia/Kolkata");
 
+    private final PaymentOrderRepository paymentOrderRepository;
     private final InvoiceRepository invoiceRepository;
     private final InvoiceItemRepository invoiceItemRepository;
     private final BookingService bookingService;
@@ -209,11 +213,13 @@ public class InvoiceService {
     @Transactional
     public List<InvoiceResponse> markOverdueInvoices(UUID ownerId) {
         LocalDate today = LocalDate.now(INDIA_ZONE);
-        List<RentInvoice> invoices = invoiceRepository.findAllByOwnerIdOrderByDueDateDesc(ownerId);
+        List<UUID> invoiceIds = invoiceRepository.findIdsByOwnerAndStatus(
+                ownerId, List.of(InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID));
         Map<UUID, Property> propertyCache = new HashMap<>();
         List<InvoiceResponse> marked = new ArrayList<>();
 
-        for (RentInvoice invoice : invoices) {
+        for (UUID invoiceId : invoiceIds) {
+            RentInvoice invoice = lockOwnedInvoice(invoiceId, ownerId);
             if (invoice.getStatus() != InvoiceStatus.ISSUED && invoice.getStatus() != InvoiceStatus.PARTIALLY_PAID) {
                 continue;
             }
@@ -315,7 +321,8 @@ public class InvoiceService {
 
     @Transactional
     public InvoiceResponse cancelInvoice(UUID invoiceId, UUID ownerId) {
-        RentInvoice invoice = findOwnedInvoiceEntity(invoiceId, ownerId);
+        RentInvoice invoice = lockOwnedInvoice(invoiceId, ownerId);
+        assertNoPayableCheckout(invoiceId);
         if (invoice.getPaidAmount().compareTo(BigDecimal.ZERO) > 0) {
             throw new BadRequestException("Cannot cancel an invoice that has recorded payments");
         }
@@ -338,9 +345,41 @@ public class InvoiceService {
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found for this owner"));
     }
 
+    private void assertNoPayableCheckout(UUID invoiceId) {
+        if (paymentOrderRepository.existsByInvoiceIdAndProviderClosedFalseAndStatusIn(
+                invoiceId, GatewayPaymentStatus.POSSIBLY_PAYABLE)) {
+            throw new ConflictException("An existing gateway checkout must be resolved before changing the invoice");
+        }
+    }
+
+    @Transactional
+    public RentInvoice lockInvoice(UUID invoiceId) {
+        return invoiceRepository.findByIdForUpdate(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+    }
+
+    @Transactional
+    public RentInvoice lockOwnedInvoice(UUID invoiceId, UUID ownerId) {
+        RentInvoice invoice = lockInvoice(invoiceId);
+        if (!invoice.getOwnerId().equals(ownerId)) {
+            throw new ResourceNotFoundException("Invoice not found for this owner");
+        }
+        return invoice;
+    }
+
     @Transactional
     public RentInvoice applyPayment(UUID invoiceId, UUID ownerId, BigDecimal paymentAmount) {
-        RentInvoice invoice = findOwnedInvoiceEntity(invoiceId, ownerId);
+        RentInvoice invoice = lockOwnedInvoice(invoiceId, ownerId);
+        assertNoPayableCheckout(invoiceId);
+        return applyBalancePayment(invoice, paymentAmount);
+    }
+
+    @Transactional
+    public RentInvoice applyGatewayPayment(UUID invoiceId, UUID ownerId, BigDecimal paymentAmount) {
+        return applyBalancePayment(lockOwnedInvoice(invoiceId, ownerId), paymentAmount);
+    }
+
+    private RentInvoice applyBalancePayment(RentInvoice invoice, BigDecimal paymentAmount) {
         if (invoice.getStatus() == InvoiceStatus.CANCELLED || invoice.getStatus() == InvoiceStatus.PAID) {
             throw new BadRequestException("Invoice is not open for payment");
         }
@@ -369,7 +408,7 @@ public class InvoiceService {
 
     @Transactional
     public RentInvoice revertPayment(UUID invoiceId, UUID ownerId, BigDecimal refundAmount) {
-        RentInvoice invoice = findOwnedInvoiceEntity(invoiceId, ownerId);
+        RentInvoice invoice = lockOwnedInvoice(invoiceId, ownerId);
         BigDecimal currentPaid = invoice.getPaidAmount() != null ? invoice.getPaidAmount() : BigDecimal.ZERO;
         BigDecimal nextPaid = currentPaid.subtract(refundAmount).max(BigDecimal.ZERO);
         invoice.setPaidAmount(nextPaid);

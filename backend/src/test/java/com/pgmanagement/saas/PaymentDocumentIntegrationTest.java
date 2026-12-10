@@ -266,6 +266,15 @@ class PaymentDocumentIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(0)));
 
+        // A failed attempt leaves the checkout locked until the provider confirms expiry.
+        when(easebuzzHttpClient.postForm(contains("/transaction/v2.1/retrieve"), anyMap()))
+                .thenReturn(objectMapper.writeValueAsString(Map.of("status", true, "msg", new Object[]{
+                        Map.of("txnid", txn2Id, "status", "expired")
+                })));
+        mockMvc.perform(post("/payments/gateway/orders/" + order2Id + "/sync")
+                        .header("Authorization", "Bearer " + res2Session.accessToken()))
+                .andExpect(status().isOk());
+
         // 5. Partial Cash payment generates RECEIPT_PDF, but keeps INVOICE_PDF blocked until PAID;
         // once full payment completes, INVOICE_PDF is generated too
         String partialPayId = extractId(mockMvc.perform(post("/payments")

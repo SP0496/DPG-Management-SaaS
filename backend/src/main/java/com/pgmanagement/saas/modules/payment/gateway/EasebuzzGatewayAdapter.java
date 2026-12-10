@@ -138,7 +138,7 @@ public class EasebuzzGatewayAdapter implements PaymentGatewayProvider {
         String rawResponse = httpClient.postForm(url, params);
         JsonNode json = parseJsonSafe(rawResponse, "Easebuzz transaction retrieve");
 
-        JsonNode txnNode = extractTransactionNode(json);
+        JsonNode txnNode = extractTransactionNode(json, merchantTxnId);
         if (txnNode == null || txnNode.isMissingNode() || txnNode.isNull()) {
             return new GatewayTransactionResult(
                     false, merchantTxnId, null, null, null, null,
@@ -164,7 +164,7 @@ public class EasebuzzGatewayAdapter implements PaymentGatewayProvider {
 
         return new GatewayTransactionResult(
                 true,
-                firstNonBlank(textOrNull(txnNode, "txnid"), merchantTxnId),
+                textOrNull(txnNode, "txnid"),
                 easepayId,
                 bankRef,
                 amount,
@@ -244,7 +244,11 @@ public class EasebuzzGatewayAdapter implements PaymentGatewayProvider {
         String rawResponse = httpClient.postForm(url, params);
         JsonNode json = parseJsonSafe(rawResponse, "Easebuzz refund v2 initiate");
 
-        boolean ok = json.path("status").asBoolean(false) || json.path("status").asInt(0) == 1;
+        boolean ok = switch (json.path("status").asText("").toLowerCase(Locale.ROOT)) {
+            case "true", "1" -> true;
+            case "false", "0" -> false;
+            default -> throw new ServiceUnavailableException("Easebuzz refund acknowledgement could not be verified");
+        };
         String refundId = firstNonBlank(
                 textOrNull(json, "refund_id"),
                 textOrNull(json.path("data"), "refund_id"),
@@ -262,11 +266,51 @@ public class EasebuzzGatewayAdapter implements PaymentGatewayProvider {
                 textOrNull(json, "refund_status"),
                 textOrNull(json.path("data"), "refund_status")
         );
-        if (ok && rawRefundStatus != null && rawRefundStatus.toLowerCase(Locale.ROOT).contains("refunded")) {
+        if (ok && rawRefundStatus != null && "refunded".equalsIgnoreCase(rawRefundStatus.trim())) {
             status = RefundStatus.SUCCESS;
         }
 
         return new GatewayRefundResult(ok, refundId, status, msg, rawResponse);
+    }
+
+    @Override
+    public GatewayRefundVerification retrieveRefund(String providerPaymentId, String merchantRefundId) {
+        PaymentGatewayProperties.Easebuzz cfg = properties.getEasebuzz();
+        Map<String, String> params = Map.of(
+                "key", cfg.getKey(), "easebuzz_id", providerPaymentId,
+                "merchant_refund_id", merchantRefundId,
+                "hash", EasebuzzHashUtil.generateRetrieveHash(cfg.getKey(), providerPaymentId, cfg.getSalt())
+        );
+        String response = httpClient.postForm(cfg.resolveDashboardBaseUrl() + "/refund/v1/retrieve", params);
+        JsonNode json = parseJsonSafe(response, "Easebuzz refund status");
+        if (!json.path("status").asBoolean(false) && json.path("status").asInt(0) != 1) {
+            return null;
+        }
+        JsonNode data = json.path("data");
+        JsonNode refunds = json.path("refunds");
+        if (refunds.isMissingNode()) {
+            refunds = data.isArray() ? data : data.path("refunds");
+        }
+        if (refunds.isMissingNode()) {
+            refunds = json.path("msg");
+            if (refunds.isObject()) {
+                refunds = refunds.path("refunds");
+            }
+        }
+        for (JsonNode refund : refunds) {
+            if (!merchantRefundId.equals(textOrNull(refund, "merchant_refund_id"))) {
+                continue;
+            }
+            String rawStatus = textOrNull(refund, "refund_status");
+            RefundStatus status = switch (rawStatus == null ? "" : rawStatus.toLowerCase(Locale.ROOT)) {
+                case "refunded" -> RefundStatus.SUCCESS;
+                case "failed", "rejected", "cancelled" -> RefundStatus.FAILED;
+                default -> RefundStatus.PROCESSING;
+            };
+            return new GatewayRefundVerification(textOrNull(refund, "refund_id"), status,
+                    parseBigDecimalOrNull(textOrNull(refund, "refund_amount")), response);
+        }
+        return null;
     }
 
     @Override
@@ -394,23 +438,19 @@ public class EasebuzzGatewayAdapter implements PaymentGatewayProvider {
         return null;
     }
 
-    private JsonNode extractTransactionNode(JsonNode json) {
-        if (json == null) {
-            return null;
-        }
-        JsonNode msg = json.path("msg");
-        if (msg.isArray() && !msg.isEmpty()) {
-            return msg.get(0);
-        }
-        if (msg.isObject() && msg.has("txnid")) {
-            return msg;
-        }
-        JsonNode data = json.path("data");
-        if (data.isObject() && data.has("txnid")) {
-            return data;
-        }
-        if (data.isArray() && !data.isEmpty()) {
-            return data.get(0);
+    private JsonNode extractTransactionNode(JsonNode json, String merchantTxnId) {
+        for (String field : List.of("msg", "data")) {
+            JsonNode rows = json.path(field);
+            if (rows.isObject() && merchantTxnId.equals(textOrNull(rows, "txnid"))) {
+                return rows;
+            }
+            if (rows.isArray()) {
+                for (JsonNode row : rows) {
+                    if (merchantTxnId.equals(textOrNull(row, "txnid"))) {
+                        return row;
+                    }
+                }
+            }
         }
         return null;
     }
@@ -422,7 +462,7 @@ public class EasebuzzGatewayAdapter implements PaymentGatewayProvider {
         String norm = rawStatus.trim().toLowerCase(Locale.ROOT);
         return switch (norm) {
             case "success", "captured", "completed" -> GatewayPaymentStatus.SUCCESS;
-            case "usercancelled", "cancelled", "canceled" -> GatewayPaymentStatus.CANCELLED;
+            case "usercancelled", "cancelled", "canceled", "expired", "payment_link_expired" -> GatewayPaymentStatus.CANCELLED;
             case "failure", "failed", "dropped", "bounced", "auto_refunded" -> GatewayPaymentStatus.FAILED;
             case "refunded" -> GatewayPaymentStatus.REFUNDED;
             case "partially_refunded" -> GatewayPaymentStatus.PARTIALLY_REFUNDED;

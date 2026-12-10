@@ -112,8 +112,7 @@ class AutomatedRentBillingIntegrationTest extends AbstractIntegrationTest {
         assertTrue(catchUpRun.getSkippedCount() >= 1);
         assertFalse(billingJobRunRepository.findTop20ByOrderByStartedAtDesc().isEmpty());
 
-        // 3. Create pending Easebuzz order on firstInv, then simulate overdue + grace elapsed ->
-        // late fee must cancel the stale PENDING Easebuzz order BEFORE adding ₹300 penalty
+        // Defer amount changes until Easebuzz confirms the checkout expired.
         AuthSession res1Session = authenticateWithFirebase("uid-preethi-auto", "+919866000001", null, null, null);
         when(easebuzzHttpClient.postForm(contains("/payment/initiateLink"), anyMap()))
                 .thenReturn("{\"status\":1,\"data\":\"EBZ_TEST_LATEFEE\"}");
@@ -136,7 +135,19 @@ class AutomatedRentBillingIntegrationTest extends AbstractIntegrationTest {
         RentAutomationService.OverdueEvaluationResult overdueRes =
                 rentAutomationService.evaluateOverdueAndLateFees(pastGraceDate);
         assertTrue(overdueRes.overdueCount() >= 1);
-        assertTrue(overdueRes.lateFeeCount() >= 1);
+        assertEquals(0, overdueRes.lateFeeCount());
+        assertEquals(prePenaltyTotalPaise, invoiceRepository.findById(firstInv.getId()).orElseThrow().getTotalAmountPaise());
+
+        String staleTxnId = extractData(orderRes).path("merchantTxnId").asText();
+        when(easebuzzHttpClient.postForm(contains("/transaction/v2.1/retrieve"), anyMap()))
+                .thenReturn(objectMapper.writeValueAsString(Map.of("status", true, "msg", new Object[]{
+                        Map.of("txnid", staleTxnId, "status", "expired")
+                })));
+        mockMvc.perform(get("/payments/gateway/orders/" + staleOrderId + "?sync=true")
+                        .header("Authorization", "Bearer " + res1Session.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status", is("CANCELLED")));
+        assertTrue(rentAutomationService.evaluateOverdueAndLateFees(pastGraceDate).lateFeeCount() >= 1);
 
         RentInvoice updatedOverdue = invoiceRepository.findById(firstInv.getId()).orElseThrow();
         assertEquals(InvoiceStatus.OVERDUE, updatedOverdue.getStatus());

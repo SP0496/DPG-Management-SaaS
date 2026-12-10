@@ -7,10 +7,19 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
@@ -27,6 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:payment_integrity_test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE")
 class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
 
     private static final String TEST_KEY = "TEST_EASEBUZZ_KEY";
@@ -36,6 +46,7 @@ class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
     private EasebuzzHttpClient easebuzzHttpClient;
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void completeEasebuzzGatewayFlowWebhookVerificationIdempotencyRefundReconciliationAndMultiOwnerIsolation() throws Exception {
         AuthSession owner1 = authenticateAllowlistedOwnerOne();
         AuthSession owner2 = authenticateAllowlistedOwnerTwo();
@@ -102,10 +113,19 @@ class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isNotFound());
 
         // 3. Create Easebuzz order with idempotency key
+        CountDownLatch providerCalled = new CountDownLatch(1);
+        CountDownLatch releaseProvider = new CountDownLatch(1);
         when(easebuzzHttpClient.postForm(contains("/payment/initiateLink"), anyMap()))
-                .thenReturn("{\"status\":1,\"data\":\"EBZ_ACCESS_KEY_999\"}");
+                .thenAnswer(invocation -> {
+                    providerCalled.countDown();
+                    assertTrue(releaseProvider.await(10, TimeUnit.SECONDS));
+                    return "{\"status\":1,\"data\":\"EBZ_ACCESS_KEY_999\"}";
+                });
 
-        MvcResult orderRes = mockMvc.perform(post("/payments/gateway/orders")
+        var executor = Executors.newSingleThreadExecutor();
+        MvcResult orderRes;
+        try {
+            var firstCheckout = executor.submit(() -> mockMvc.perform(post("/payments/gateway/orders")
                         .header("Authorization", "Bearer " + res1Session.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -118,7 +138,29 @@ class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.status", is("PENDING")))
                 .andExpect(jsonPath("$.data.amountPaise", is(1150000)))
                 .andExpect(jsonPath("$.data.checkoutUrl", containsString("/pay/EBZ_ACCESS_KEY_999")))
-                .andReturn();
+                .andReturn());
+
+            try {
+                if (!providerCalled.await(15, TimeUnit.SECONDS)) {
+                    firstCheckout.get(2, TimeUnit.SECONDS);
+                    throw new AssertionError("Initial checkout did not reach the provider");
+                }
+                mockMvc.perform(post("/payments/gateway/orders")
+                                .header("Authorization", "Bearer " + res1Session.accessToken())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(Map.of(
+                                        "invoiceId", res1InvoiceId, "paymentMethod", "UPI",
+                                        "idempotencyKey", "concurrent-checkout"))))
+                        .andExpect(status().isConflict());
+            } finally {
+                releaseProvider.countDown();
+            }
+            orderRes = firstCheckout.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+        when(easebuzzHttpClient.postForm(contains("/payment/initiateLink"), anyMap()))
+                .thenReturn("{\"status\":1,\"data\":\"EBZ_ACCESS_KEY_999\"}");
 
         JsonNode orderData = extractData(orderRes);
         String order1Id = orderData.path("id").asText();
@@ -135,6 +177,15 @@ class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
                         ))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.id", is(order1Id)));
+        verify(easebuzzHttpClient, times(1)).postForm(contains("/payment/initiateLink"), anyMap());
+
+        mockMvc.perform(post("/payments/gateway/orders")
+                        .header("Authorization", "Bearer " + res1Session.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "invoiceId", res1InvoiceId, "paymentMethod", "UPI",
+                                "idempotencyKey", "different-key-same-open-invoice"))))
+                .andExpect(status().isConflict());
         verify(easebuzzHttpClient, times(1)).postForm(contains("/payment/initiateLink"), anyMap());
 
         // Cross-resident reuse of idempotency key is rejected (409)
@@ -164,7 +215,7 @@ class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + res1Session.accessToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status", is("ISSUED")))
-                .andExpect(jsonPath("$.data.paidAmount", is(0)));
+                .andExpect(jsonPath("$.data.paidAmountPaise", is(0)));
 
         // 5. Webhook with INVALID signature must fail 401 and leave invoice unpaid
         mockMvc.perform(post("/payments/gateway/webhooks/easebuzz")
@@ -230,19 +281,19 @@ class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + res1Session.accessToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status", is("PAID")))
-                .andExpect(jsonPath("$.data.paidAmount", is(11500)));
+                .andExpect(jsonPath("$.data.paidAmountPaise", is(1150000)));
 
         mockMvc.perform(get("/payments/gateway/orders/" + order1Id + "/receipt")
                         .header("Authorization", "Bearer " + res1Session.accessToken()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.amount", is(11500)))
+                .andExpect(jsonPath("$.data.amount", is(11500.0), Double.class))
                 .andExpect(jsonPath("$.data.referenceNumber", is("UTR9988776655")));
 
         // Verify Owner 1 dashboard & ledger reflect payment; Owner 2 is strictly isolated
         mockMvc.perform(get("/owners/dashboard")
                         .header("Authorization", "Bearer " + owner1.accessToken()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.collectedThisMonth", is(11500)));
+                .andExpect(jsonPath("$.data.collectedThisMonth", is(11500.0), Double.class));
 
         mockMvc.perform(get("/payments/gateway/orders")
                         .header("Authorization", "Bearer " + owner2.accessToken()))
@@ -263,7 +314,7 @@ class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data[0].settlementStatus", is("SETTLED")))
                 .andExpect(jsonPath("$.data[0].settlementReference", is("SETTLE_UTR_77")));
 
-        // 8. Resident CANNOT initiate refund (403); Owner 1 initiates refund -> reverts invoice & marks REFUNDED
+        // 8. Resident CANNOT initiate refund (403); an accepted refund stays pending
         mockMvc.perform(post("/payments/gateway/orders/" + order1Id + "/refund")
                         .header("Authorization", "Bearer " + res1Session.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -271,20 +322,56 @@ class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isForbidden());
 
         when(easebuzzHttpClient.postForm(contains("/refund/v2/initiate"), anyMap()))
-                .thenReturn("{\"status\":true,\"refund_id\":\"EBZ_REF_501\",\"refund_status\":\"refunded\"}");
+                .thenReturn("{\"status\":true,\"refund_id\":\"EBZ_REF_501\",\"refund_status\":\"processing\"}");
 
-        mockMvc.perform(post("/payments/gateway/orders/" + order1Id + "/refund")
+        MvcResult pendingRefund = mockMvc.perform(post("/payments/gateway/orders/" + order1Id + "/refund")
                         .header("Authorization", "Bearer " + owner1.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"amount\":11500.00,\"reason\":\"Security adjustment refund\"}"))
+                        .content("{\"amount\":3000.00,\"reason\":\"Security adjustment refund\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.status", is("SUCCESS")))
-                .andExpect(jsonPath("$.data.providerRefundId", is("EBZ_REF_501")));
+                .andExpect(jsonPath("$.data.status", is("PROCESSING")))
+                .andExpect(jsonPath("$.data.providerRefundId", is("EBZ_REF_501")))
+                .andReturn();
 
         mockMvc.perform(get("/payments/gateway/orders/" + order1Id + "?sync=false")
                         .header("Authorization", "Bearer " + owner1.accessToken()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status", is("REFUNDED")));
+                .andExpect(jsonPath("$.data.status", is("SUCCESS")));
+
+        String merchantRefundId = extractData(pendingRefund).path("merchantRefundId").asText();
+        mockMvc.perform(post("/payments/gateway/orders/" + order1Id + "/refund")
+                        .header("Authorization", "Bearer " + owner1.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Duplicate attempt\"}"))
+                .andExpect(status().isConflict());
+        when(easebuzzHttpClient.postForm(contains("/refund/v1/retrieve"), anyMap()))
+                .thenReturn(objectMapper.writeValueAsString(Map.of("status", true, "refunds", new Object[]{
+                        Map.of("merchant_refund_id", merchantRefundId, "refund_id", "EBZ_REF_501",
+                                "refund_amount", "3000.00", "refund_status", "refunded")
+                })));
+
+        Map<String, String> refundWebhook = new LinkedHashMap<>(validWebhook);
+        refundWebhook.put("status", "partially_refunded");
+        refundWebhook.put("hash", EasebuzzHashUtil.generateReverseHash(refundWebhook, TEST_SALT));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var request = post("/payments/gateway/webhooks/easebuzz")
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED);
+            refundWebhook.forEach(request::param);
+            mockMvc.perform(request).andExpect(status().isOk());
+        }
+        mockMvc.perform(post("/payments/gateway/reconcile")
+                        .header("Authorization", "Bearer " + owner1.accessToken()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/payments/gateway/orders/" + order1Id + "?sync=false")
+                        .header("Authorization", "Bearer " + owner1.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status", is("PARTIALLY_REFUNDED")))
+                .andExpect(jsonPath("$.data.refundedAmountPaise", is(300000)));
+        mockMvc.perform(get("/invoices/" + res1InvoiceId)
+                        .header("Authorization", "Bearer " + res1Session.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paidAmountPaise", is(850000)));
+        verify(easebuzzHttpClient, times(1)).postForm(contains("/refund/v2/initiate"), anyMap());
 
         // 9. Failed / Cancelled flow on Resident 2's invoice leaves invoice unpaid
         MvcResult ord2Res = mockMvc.perform(post("/payments/gateway/orders")
@@ -315,6 +402,60 @@ class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + res2Session.accessToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status", is("ISSUED")));
+
+        // A failed or cancelled attempt can leave the original checkout payable.
+        mockMvc.perform(post("/payments/gateway/orders")
+                        .header("Authorization", "Bearer " + res2Session.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "invoiceId", res2InvoiceId, "paymentMethod", "UPI",
+                                "idempotencyKey", "premature-replacement"))))
+                .andExpect(status().isConflict());
+
+        when(easebuzzHttpClient.postForm(contains("/transaction/v2.1/retrieve"), anyMap()))
+                .thenReturn(objectMapper.writeValueAsString(Map.of("status", true, "msg", new Object[]{
+                        Map.of("txnid", txn2Id, "status", "expired")
+                })));
+        mockMvc.perform(get("/payments/gateway/orders/" + order2Id + "?sync=true")
+                        .header("Authorization", "Bearer " + res2Session.accessToken()))
+                .andExpect(status().isOk());
+
+        assertConcurrentDirectPayments(owner1, res2InvoiceId);
+    }
+
+    private void assertConcurrentDirectPayments(AuthSession owner, String invoiceId) throws Exception {
+        var executor = Executors.newFixedThreadPool(3);
+        CountDownLatch ready = new CountDownLatch(3);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> recordCashWithStartGate(owner, invoiceId, "concurrent-cash-1", ready, start));
+            var replay = executor.submit(() -> recordCashWithStartGate(owner, invoiceId, "concurrent-cash-1", ready, start));
+            var second = executor.submit(() -> recordCashWithStartGate(owner, invoiceId, "concurrent-cash-2", ready, start));
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(first.get(10, TimeUnit.SECONDS), replay.get(10, TimeUnit.SECONDS));
+            second.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+        mockMvc.perform(get("/invoices/" + invoiceId)
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paidAmountPaise", is(20000)));
+    }
+
+    private String recordCashWithStartGate(AuthSession owner, String invoiceId, String key,
+                                           CountDownLatch ready, CountDownLatch start) throws Exception {
+        ready.countDown();
+        assertTrue(start.await(10, TimeUnit.SECONDS));
+        return extractId(mockMvc.perform(post("/payments")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "invoiceId", invoiceId, "paymentMethod", "CASH",
+                                "amount", 100, "idempotencyKey", key))))
+                .andExpect(status().isCreated())
+                .andReturn());
     }
 
     private String findInvoiceIdByResident(JsonNode list, String residentUserId) {

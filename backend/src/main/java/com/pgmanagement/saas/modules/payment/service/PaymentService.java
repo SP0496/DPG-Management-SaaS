@@ -63,6 +63,7 @@ public class PaymentService {
 
     @Transactional
     public PaymentResponse recordPayment(UUID ownerId, RecordPaymentRequest request) {
+        invoiceService.lockOwnedInvoice(request.getInvoiceId(), ownerId);
         String idempotencyKey = trimOrNull(request.getIdempotencyKey());
         if (idempotencyKey != null) {
             Optional<Payment> existing = paymentRepository.findByIdempotencyKeyAndOwnerId(idempotencyKey, ownerId);
