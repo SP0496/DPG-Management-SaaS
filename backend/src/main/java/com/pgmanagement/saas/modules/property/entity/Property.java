@@ -71,6 +71,18 @@ public class Property extends BaseAuditEntity {
     @Column(name = "late_fee_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal lateFeeAmount = BigDecimal.ZERO;
 
+    @Builder.Default
+    @Column(name = "gst_enabled", nullable = false)
+    private boolean gstEnabled = false;
+
+    @Builder.Default
+    @Column(name = "gst_rate_bps", nullable = false)
+    private int gstRateBps = 0;
+
+    @Builder.Default
+    @Column(name = "auto_late_fee_enabled", nullable = false)
+    private boolean autoLateFeeEnabled = true;
+
     @Column(columnDefinition = "TEXT")
     private String amenities;
 

@@ -132,6 +132,21 @@ jest.mock('expo-local-authentication', () => ({
   },
 }));
 
+jest.mock('react-native-webview', () => {
+  const React = require('react');
+  const { View, Text } = require('react-native');
+  return {
+    __esModule: true,
+    WebView: React.forwardRef((props: { source?: { uri?: string }; testID?: string }, _ref: unknown) =>
+      React.createElement(
+        View,
+        { testID: props.testID ?? 'mock-webview' },
+        React.createElement(Text, null, props.source?.uri ?? 'webview')
+      )
+    ),
+  };
+});
+
 jest.mock('expo-crypto', () => ({
   CryptoDigestAlgorithm: {
     SHA256: 'SHA-256',

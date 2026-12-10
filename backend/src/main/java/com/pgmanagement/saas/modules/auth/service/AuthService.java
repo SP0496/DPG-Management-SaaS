@@ -1,12 +1,16 @@
 package com.pgmanagement.saas.modules.auth.service;
 
 import com.pgmanagement.saas.modules.auth.dto.request.FirebaseLoginRequest;
+import com.pgmanagement.saas.modules.auth.dto.request.OtpRequestDto;
+import com.pgmanagement.saas.modules.auth.dto.request.OtpVerifyDto;
 import com.pgmanagement.saas.modules.auth.dto.request.RefreshTokenRequest;
 import com.pgmanagement.saas.modules.auth.dto.response.AuthResponse;
+import com.pgmanagement.saas.modules.auth.dto.response.OtpRequestResponse;
 import com.pgmanagement.saas.modules.auth.entity.RefreshToken;
-import com.pgmanagement.saas.modules.auth.firebase.FirebaseProperties;
 import com.pgmanagement.saas.modules.auth.firebase.FirebaseTokenDetails;
 import com.pgmanagement.saas.modules.auth.firebase.FirebaseTokenVerifier;
+import com.pgmanagement.saas.modules.auth.otp.OtpRequestResult;
+import com.pgmanagement.saas.modules.auth.otp.OtpService;
 import com.pgmanagement.saas.modules.auth.repository.RefreshTokenRepository;
 import com.pgmanagement.saas.modules.owner.service.OwnerService;
 import com.pgmanagement.saas.modules.resident.service.ResidentInvitationService;
@@ -17,6 +21,8 @@ import com.pgmanagement.saas.modules.users.entity.User;
 import com.pgmanagement.saas.modules.users.repository.UserRepository;
 import com.pgmanagement.saas.shared.exception.UnauthorizedException;
 import com.pgmanagement.saas.shared.security.JwtTokenProvider;
+import com.pgmanagement.saas.shared.security.SecurityProperties;
+import com.pgmanagement.saas.shared.security.TokenRevocationService;
 import com.pgmanagement.saas.shared.security.UserPrincipal;
 import com.pgmanagement.saas.shared.util.PhoneNumberUtils;
 import lombok.RequiredArgsConstructor;
@@ -42,7 +48,72 @@ public class AuthService {
     private final ResidentInvitationService residentInvitationService;
     private final JwtTokenProvider jwtTokenProvider;
     private final FirebaseTokenVerifier firebaseTokenVerifier;
-    private final FirebaseProperties firebaseProperties;
+    private final SecurityProperties securityProperties;
+    private final TokenRevocationService tokenRevocationService;
+    private final OtpService otpService;
+
+    public OtpRequestResponse requestBackendOtp(OtpRequestDto request) {
+        OtpRequestResult result = otpService.requestOtp(request.getPhone());
+        return OtpRequestResponse.builder()
+                .challengeId(result.challengeId())
+                .phone(result.e164Phone())
+                .expiresInSeconds(result.expiresInSeconds())
+                .resendCooldownSeconds(result.resendCooldownSeconds())
+                .build();
+    }
+
+    @Transactional
+    public AuthResponse verifyBackendOtpLogin(OtpVerifyDto request) {
+        String normalizedPhone;
+        try {
+            normalizedPhone = PhoneNumberUtils.normalizeIndianE164(request.getPhone());
+        } catch (RuntimeException ex) {
+            throw new UnauthorizedException("Only +91 Indian mobile numbers are supported for login");
+        }
+
+        otpService.verifyOtp(normalizedPhone, request.getOtp(), request.getChallengeId());
+
+        Optional<User> existingUserOpt = userRepository.findByPhone(normalizedPhone);
+        boolean isNewUser = existingUserOpt.isEmpty();
+        User user;
+
+        if (existingUserOpt.isPresent()) {
+            user = existingUserOpt.get();
+            if (!user.isActive() || !user.isAccountNonLocked()) {
+                throw new UnauthorizedException("User account is disabled or locked");
+            }
+            if ((user.getFullName() == null || user.getFullName().isBlank())
+                    && request.getFullName() != null && !request.getFullName().isBlank()) {
+                user.setFullName(request.getFullName().trim());
+            }
+            user.setFailedLoginAttempts(0);
+            user.setLastLoginAt(Instant.now());
+            user = userRepository.save(user);
+        } else {
+            Role assignedRole = resolveRoleForPhone(normalizedPhone);
+            String fullName = resolveInitialFullName(request.getFullName(), null, assignedRole);
+
+            user = User.builder()
+                    .phone(normalizedPhone)
+                    .fullName(fullName)
+                    .role(assignedRole)
+                    .active(true)
+                    .accountNonLocked(true)
+                    .failedLoginAttempts(0)
+                    .lastLoginAt(Instant.now())
+                    .build();
+            user = userRepository.save(user);
+        }
+
+        if (user.getRole() == Role.OWNER) {
+            ownerService.initializeProfileForOwner(user, null);
+        } else {
+            residentService.initializeProfileForResident(user);
+            residentInvitationService.verifyOrAutoAcceptOnLogin(user, request.getInviteCode());
+        }
+
+        return issueTokens(user, isNewUser);
+    }
 
     @Transactional
     public AuthResponse verifyFirebaseLogin(FirebaseLoginRequest request) {
@@ -141,12 +212,25 @@ public class AuthService {
 
     @Transactional
     public void logout(RefreshTokenRequest request) {
+        logout(request, null);
+    }
+
+    @Transactional
+    public void logout(RefreshTokenRequest request, String rawAccessToken) {
         String rawToken = request.getRefreshToken().trim();
         refreshTokenRepository.findByTokenHash(sha256Hex(rawToken))
                 .ifPresent(token -> {
                     token.setRevoked(true);
                     refreshTokenRepository.save(token);
                 });
+
+        if (rawAccessToken != null && !rawAccessToken.isBlank() && jwtTokenProvider.validateAccessToken(rawAccessToken)) {
+            String jti = jwtTokenProvider.getJtiFromToken(rawAccessToken);
+            java.util.Date expiresAt = jwtTokenProvider.getExpirationFromToken(rawAccessToken);
+            if (jti != null && expiresAt != null) {
+                tokenRevocationService.revokeAccessToken(jti, expiresAt.toInstant());
+            }
+        }
     }
 
     @Transactional(readOnly = true)
@@ -160,7 +244,11 @@ public class AuthService {
         if (verifiedToken.verifiedClaimRole() != null) {
             return verifiedToken.verifiedClaimRole();
         }
-        if (firebaseProperties.normalizedOwnerPhones().contains(normalizedPhone)) {
+        return resolveRoleForPhone(normalizedPhone);
+    }
+
+    private Role resolveRoleForPhone(String normalizedPhone) {
+        if (securityProperties.normalizedOwnerPhones().contains(normalizedPhone)) {
             return Role.OWNER;
         }
         return Role.RESIDENT;

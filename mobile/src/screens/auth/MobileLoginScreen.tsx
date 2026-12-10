@@ -50,7 +50,7 @@ export const MobileLoginScreen: React.FC<Props> = ({ navigation }) => {
         </View>
         <Text style={TYPOGRAPHY.h1}>DPG Manager</Text>
         <Text style={styles.subtitle}>
-          Sign in securely with your +91 mobile number via Firebase OTP. Your Owner or Resident
+          Sign in securely with your +91 mobile number via SMS OTP. Your Owner or Resident
           workspace opens automatically from your verified account.
         </Text>
       </View>
@@ -117,7 +117,7 @@ export const MobileLoginScreen: React.FC<Props> = ({ navigation }) => {
       <View style={styles.securityNote}>
         <Ionicons name="shield-checkmark-outline" size={18} color={COLORS.midnightNavy} />
         <Text style={styles.securityText}>
-          Protected by Firebase Phone Authentication and server-verified JWT role enforcement.
+          Protected by verified SMS OTP authentication and server-enforced JWT role security.
         </Text>
       </View>
     </AppScreen>

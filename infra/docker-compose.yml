@@ -27,6 +27,39 @@ services:
     networks:
       - pg_network
 
+  redis:
+    image: redis:7-alpine
+    container_name: pg_management_redis
+    restart: unless-stopped
+    command: >
+      sh -c '
+        if [ -n "$${REDIS_PASSWORD}" ]; then
+          redis-server --requirepass "$${REDIS_PASSWORD}" --appendonly yes
+        else
+          redis-server --appendonly yes
+        fi
+      '
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: >
+        sh -c '
+          if [ -n "$${REDIS_PASSWORD}" ]; then
+            redis-cli -a "$${REDIS_PASSWORD}" ping | grep PONG || exit 1
+          else
+            redis-cli ping | grep PONG || exit 1
+          fi
+        '
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pg_network
+
   backend:
     build:
       context: ../backend
@@ -38,6 +71,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       SERVER_PORT: ${SERVER_PORT:-8080}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
@@ -46,6 +81,14 @@ services:
       DB_NAME: ${DB_NAME:-pg_management_db}
       DB_USER: ${DB_USER:-pg_admin}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in environment or .env}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      SMS_PROVIDER: ${SMS_PROVIDER:-2factor}
+      TWOFACTOR_API_KEY: ${TWOFACTOR_API_KEY:-}
+      TWOFACTOR_OTP_TEMPLATE: ${TWOFACTOR_OTP_TEMPLATE:-STAYLEDGER_OTP}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:?OTP_HMAC_SECRET must be set in environment or .env}
+      SMS_ALLOW_IN_MEMORY_FALLBACK: ${SMS_ALLOW_IN_MEMORY_FALLBACK:-false}
       JWT_SECRET: ${JWT_SECRET:-}
       JWT_ACCESS_EXPIRATION_MS: ${JWT_ACCESS_EXPIRATION_MS:-900000}
       JWT_REFRESH_EXPIRATION_MS: ${JWT_REFRESH_EXPIRATION_MS:-604800000}
@@ -69,6 +112,8 @@ services:
 
 volumes:
   pg_data:
+    driver: local
+  redis_data:
     driver: local
 
 networks:

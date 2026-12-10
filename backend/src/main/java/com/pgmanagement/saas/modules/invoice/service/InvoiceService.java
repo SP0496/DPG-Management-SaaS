@@ -98,6 +98,7 @@ public class InvoiceService {
                 .penaltyFeePaise(penaltyFeePaise)
                 .totalAmountPaise(totalPaise)
                 .paidAmountPaise(0L)
+                .activeBillingKey(buildActiveBillingKey(booking.getId(), normalizedMonth))
                 .currency("INR")
                 .status(InvoiceStatus.ISSUED)
                 .dueDate(request.getDueDate())
@@ -176,6 +177,7 @@ public class InvoiceService {
                     .penaltyFeePaise(0L)
                     .totalAmountPaise(totalPaise)
                     .paidAmountPaise(0L)
+                    .activeBillingKey(buildActiveBillingKey(booking.getId(), normalizedMonth))
                     .currency("INR")
                     .status(InvoiceStatus.ISSUED)
                     .dueDate(dueDate)
@@ -321,7 +323,13 @@ public class InvoiceService {
             throw new BadRequestException("Invoice is already cancelled");
         }
         invoice.setStatus(InvoiceStatus.CANCELLED);
+        invoice.setActiveBillingKey(null);
         return InvoiceResponse.from(invoiceRepository.save(invoice));
+    }
+
+    public static String buildActiveBillingKey(UUID bookingId, LocalDate billingMonth) {
+        LocalDate normalized = billingMonth.withDayOfMonth(1);
+        return bookingId + ":" + normalized.toString().substring(0, 7);
     }
 
     @Transactional(readOnly = true)
@@ -346,8 +354,12 @@ public class InvoiceService {
         invoice.setPaidAmount(newPaid);
         invoice.setPaidAmountPaise(MoneyUtils.toPaise(newPaid));
         if (newPaid.compareTo(invoice.getTotalAmount()) >= 0) {
+            Instant now = Instant.now();
             invoice.setStatus(InvoiceStatus.PAID);
-            invoice.setPaidAt(Instant.now());
+            invoice.setPaidAt(now);
+            if (invoice.getPaidInvoiceIssuedAt() == null) {
+                invoice.setPaidInvoiceIssuedAt(now);
+            }
         } else {
             invoice.setStatus(InvoiceStatus.PARTIALLY_PAID);
         }

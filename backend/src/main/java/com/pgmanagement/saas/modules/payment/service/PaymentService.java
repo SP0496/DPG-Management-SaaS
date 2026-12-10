@@ -59,6 +59,7 @@ public class PaymentService {
     private final OwnerProfileRepository ownerProfileRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+    private final PaymentDocumentService paymentDocumentService;
 
     @Transactional
     public PaymentResponse recordPayment(UUID ownerId, RecordPaymentRequest request) {
@@ -87,15 +88,23 @@ public class PaymentService {
                 .build();
 
         Payment saved = paymentRepository.save(payment);
+        paymentDocumentService.tryGenerateDocumentsSafely(saved.getId(), null, null);
 
-        notificationService.createNotification(
-                saved.getResidentId(),
-                ownerId,
-                "Payment Recorded",
-                "Payment of INR " + saved.getAmount() + " recorded for invoice " + updatedInvoice.getInvoiceNumber(),
-                NotificationType.PAYMENT,
-                saved.getId()
-        );
+        if (notificationService.getEffectivePreference(saved.getResidentId(), Role.RESIDENT).isPaymentAlertsEnabled()) {
+            notificationService.sendDeduplicatedNotification(
+                    "RESIDENT:PAYMENT_SUCCESS:" + saved.getId(),
+                    saved.getResidentId(),
+                    ownerId,
+                    updatedInvoice.getId(),
+                    null,
+                    "Payment Received",
+                    "Payment of INR " + saved.getAmount() + " recorded for invoice " + updatedInvoice.getInvoiceNumber(),
+                    NotificationType.PAYMENT,
+                    saved.getId(),
+                    "MANUAL_PAYMENT_SUCCESS",
+                    null
+            );
+        }
 
         return PaymentResponse.from(saved);
     }
@@ -136,7 +145,9 @@ public class PaymentService {
     @Transactional(readOnly = true)
     public PaymentReceiptResponse getPaymentReceipt(UUID paymentId, UUID userId, Role role) {
         Payment payment = findScopedPayment(paymentId, userId, role);
-        if (payment.getStatus() != PaymentStatus.COMPLETED && payment.getStatus() != PaymentStatus.REFUNDED) {
+        if (payment.getStatus() != PaymentStatus.COMPLETED
+                && payment.getStatus() != PaymentStatus.REFUNDED
+                && payment.getStatus() != PaymentStatus.PARTIALLY_REFUNDED) {
             throw new BadRequestException("Official rent receipt is only available for completed or refunded payments");
         }
         RentInvoice invoice = invoiceRepository.findById(payment.getInvoiceId())
@@ -161,7 +172,7 @@ public class PaymentService {
                 .filter(s -> !s.isEmpty())
                 .collect(Collectors.joining(", "));
 
-        String receiptNumber = "RCP-" + payment.getId().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String receiptNumber = "REC-" + payment.getId().toString().substring(0, 8).toUpperCase(Locale.ROOT);
 
         return PaymentReceiptResponse.builder()
                 .receiptNumber(receiptNumber)

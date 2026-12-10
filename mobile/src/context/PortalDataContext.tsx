@@ -4,8 +4,10 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 import { ApiClientError } from '../api/apiClient';
 import { pgApi } from '../api/pgApi';
 import {
@@ -21,11 +23,16 @@ import {
   ComplaintStatus,
   DepositStatus,
   FoodMenuDay,
+  GatewayPaymentMethod,
+  GatewayPaymentOrder,
+  GatewayPaymentSummary,
+  GatewayRefundItem,
   InvitationStatus,
   InvoiceItem,
   MonthlyGenerationResult,
   NotificationItem,
   OwnerDashboardStats,
+  OwnerGatewayStatus,
   OwnerProfile,
   PagedResponse,
   PaymentMethod,
@@ -198,6 +205,7 @@ interface PortalDataContextValue {
 
   // Invoices & Overdue & Cash/Manual Payments
   invoices: InvoiceItem[];
+  payableInvoices: InvoiceItem[];
   invoicesMeta: PaginationMeta;
   payments: PaymentRecordItem[];
   paymentsMeta: PaginationMeta;
@@ -314,6 +322,32 @@ interface PortalDataContextValue {
     revisionId: string,
     payload: Parameters<typeof pgApi.respondRentRevision>[1]
   ) => Promise<RentRevisionItem>;
+
+  // Easebuzz Gateway Orders, Refunds, Reconciliation & Multi-Owner Slices Status
+  gatewayOrders: GatewayPaymentOrder[];
+  ownerGatewayStatus: OwnerGatewayStatus | null;
+  fetchGatewayOrders: () => Promise<GatewayPaymentOrder[]>;
+  getGatewayPaymentSummary: (invoiceId: string) => Promise<GatewayPaymentSummary>;
+  createGatewayOrder: (payload: {
+    invoiceId: string;
+    paymentMethod: GatewayPaymentMethod;
+    upiApp?: string;
+    idempotencyKey: string;
+  }) => Promise<GatewayPaymentOrder>;
+  notifyGatewayOrderReturn: (
+    orderId: string,
+    payload: { outcomeHint: 'RETURNED' | 'CANCELLED' | 'FAILED'; reason?: string }
+  ) => Promise<GatewayPaymentOrder>;
+  syncGatewayOrder: (orderId: string) => Promise<GatewayPaymentOrder>;
+  initiateGatewayRefund: (
+    orderId: string,
+    payload: { amount?: number; reason: string }
+  ) => Promise<GatewayRefundItem>;
+  reconcileGatewayOrders: () => Promise<GatewayPaymentOrder[]>;
+  fetchOwnerGatewayStatus: () => Promise<OwnerGatewayStatus | null>;
+  updateOwnerGatewayConfig: (
+    payload: Parameters<typeof pgApi.updateOwnerGatewayConfig>[0]
+  ) => Promise<OwnerGatewayStatus>;
 }
 
 const PortalDataContext = createContext<PortalDataContextValue | undefined>(undefined);
@@ -325,6 +359,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   const [refreshing, setRefreshing] = useState(false);
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const sessionEpochRef = useRef(0);
+  const loadEpochRef = useRef(0);
+  const activeUserKeyRef = useRef<string | null>(null);
 
   const [dashboardStats, setDashboardStats] = useState<OwnerDashboardStats | null>(null);
   const [ownerProfile, setOwnerProfile] = useState<OwnerProfile | null>(null);
@@ -346,6 +384,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   const [bookingsMeta, setBookingsMeta] = useState<PaginationMeta>(EMPTY_META);
 
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
+  const [payableInvoices, setPayableInvoices] = useState<InvoiceItem[]>([]);
   const [invoicesMeta, setInvoicesMeta] = useState<PaginationMeta>(EMPTY_META);
 
   const [payments, setPayments] = useState<PaymentRecordItem[]>([]);
@@ -367,20 +406,27 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   const [paymentSubmissions, setPaymentSubmissions] = useState<PaymentSubmissionItem[]>([]);
   const [rentLedger, setRentLedger] = useState<RentLedgerEntry[]>([]);
   const [rentRevisions, setRentRevisions] = useState<RentRevisionItem[]>([]);
+  const [gatewayOrders, setGatewayOrders] = useState<GatewayPaymentOrder[]>([]);
+  const [ownerGatewayStatus, setOwnerGatewayStatus] = useState<OwnerGatewayStatus | null>(null);
 
   const clearError = useCallback(() => setError(null), []);
   const clearActiveReceipt = useCallback(() => setActiveReceipt(null), []);
 
   const fetchFoodMenu = useCallback(async (propertyId?: string): Promise<FoodMenuDay[]> => {
+    const epoch = sessionEpochRef.current;
     const items = await pgApi.getWeeklyFoodMenu(propertyId);
     const list = Array.isArray(items) ? items : [];
+    if (sessionEpochRef.current !== epoch) return list;
     setFoodMenu(list);
     return list;
   }, []);
 
   const fetchPaymentReceipt = useCallback(async (paymentId: string): Promise<PaymentReceiptData> => {
+    const epoch = sessionEpochRef.current;
     const receipt = await pgApi.getPaymentReceipt(paymentId);
-    setActiveReceipt(receipt);
+    if (sessionEpochRef.current === epoch) {
+      setActiveReceipt(receipt);
+    }
     return receipt;
   }, []);
 
@@ -390,8 +436,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   );
 
   const fetchNotifications = useCallback(async (): Promise<NotificationItem[]> => {
+    const epoch = sessionEpochRef.current;
     const items = await pgApi.listNotifications();
     const list = Array.isArray(items) ? items : [];
+    if (sessionEpochRef.current !== epoch) return list;
     setNotifications(list);
     setUnreadNotificationsCount(list.filter((n) => !n.read).length);
     return list;
@@ -399,9 +447,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchPaymentSubmissions = useCallback(
     async (params?: Parameters<typeof pgApi.listPaymentSubmissions>[0]): Promise<PaymentSubmissionItem[]> => {
+      const epoch = sessionEpochRef.current;
       const items = await pgApi.listPaymentSubmissions(params);
       const list = Array.isArray(items) ? items : [];
-      if (!params) {
+      if (!params && sessionEpochRef.current === epoch) {
         setPaymentSubmissions(list);
       }
       return list;
@@ -411,8 +460,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchRentLedger = useCallback(
     async (params?: Parameters<typeof pgApi.getRentLedger>[0]): Promise<RentLedgerEntry[]> => {
+      const epoch = sessionEpochRef.current;
       const items = await pgApi.getRentLedger(params);
       const list = Array.isArray(items) ? items : [];
+      if (sessionEpochRef.current !== epoch) return list;
       setRentLedger(list);
       return list;
     },
@@ -420,16 +471,41 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   );
 
   const fetchRentRevisions = useCallback(async (): Promise<RentRevisionItem[]> => {
+    const epoch = sessionEpochRef.current;
     const items = await pgApi.listRentRevisions();
     const list = Array.isArray(items) ? items : [];
+    if (sessionEpochRef.current !== epoch) return list;
     setRentRevisions(list);
     return list;
   }, []);
 
+  const fetchGatewayOrders = useCallback(async (): Promise<GatewayPaymentOrder[]> => {
+    const epoch = sessionEpochRef.current;
+    const items = await pgApi.listGatewayOrders();
+    const list = Array.isArray(items) ? items : [];
+    if (sessionEpochRef.current !== epoch) return list;
+    setGatewayOrders(list);
+    return list;
+  }, []);
+
+  const fetchOwnerGatewayStatus = useCallback(async (): Promise<OwnerGatewayStatus | null> => {
+    if (user?.role !== 'OWNER') return null;
+    const epoch = sessionEpochRef.current;
+    const status = await pgApi.getOwnerGatewayStatus();
+    if (sessionEpochRef.current !== epoch) return null;
+    if (status && typeof status.provider === 'string') {
+      setOwnerGatewayStatus(status);
+      return status;
+    }
+    return null;
+  }, [user?.role]);
+
   const refreshDashboard = useCallback(async () => {
     if (user?.role !== 'OWNER') return;
+    const epoch = sessionEpochRef.current;
     try {
       const stats = await pgApi.getOwnerDashboard();
+      if (sessionEpochRef.current !== epoch) return;
       setDashboardStats(stats);
     } catch {
       // Background dashboard refresh failure does not overwrite action feedback
@@ -438,11 +514,13 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchProperties = useCallback(
     async (params: { search?: string; page?: number; append?: boolean } = {}) => {
+      const epoch = sessionEpochRef.current;
       const res = await pgApi.searchProperties({
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
+      if (sessionEpochRef.current !== epoch) return;
       setProperties((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setPropertiesMeta(toMeta(res));
     },
@@ -459,6 +537,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         append?: boolean;
       } = {}
     ) => {
+      const epoch = sessionEpochRef.current;
       const res = await pgApi.searchRooms({
         propertyId: params.propertyId,
         floorNumber: params.floorNumber,
@@ -466,6 +545,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         page: params.page ?? 0,
         size: 12,
       });
+      if (sessionEpochRef.current !== epoch) return;
       setRooms((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setRoomsMeta(toMeta(res));
     },
@@ -474,8 +554,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchOwnerBeds = useCallback(
     async (params?: { propertyId?: string; status?: BedStatus }): Promise<BedItem[]> => {
+      const epoch = sessionEpochRef.current;
       const res = await pgApi.listOwnerBeds(params);
       const list = Array.isArray(res) ? res : [];
+      if (sessionEpochRef.current !== epoch) return list;
       setOwnerBeds(list);
       return list;
     },
@@ -486,12 +568,14 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     async (
       params: { kycVerified?: boolean; search?: string; page?: number; append?: boolean } = {}
     ) => {
+      const epoch = sessionEpochRef.current;
       const res = await pgApi.searchResidents({
         kycVerified: params.kycVerified,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
+      if (sessionEpochRef.current !== epoch) return;
       setResidents((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setResidentsMeta(toMeta(res));
     },
@@ -502,12 +586,14 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     async (
       params: { status?: InvitationStatus; search?: string; page?: number; append?: boolean } = {}
     ) => {
+      const epoch = sessionEpochRef.current;
       const res = await pgApi.searchInvitations({
         status: params.status,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
+      if (sessionEpochRef.current !== epoch) return;
       setInvitations((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setInvitationsMeta(toMeta(res));
     },
@@ -524,6 +610,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         append?: boolean;
       } = {}
     ) => {
+      const epoch = sessionEpochRef.current;
       const res = await pgApi.searchBookings({
         status: params.status,
         propertyId: params.propertyId,
@@ -531,6 +618,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         page: params.page ?? 0,
         size: 12,
       });
+      if (sessionEpochRef.current !== epoch) return;
       setBookings((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setBookingsMeta(toMeta(res));
     },
@@ -548,6 +636,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         append?: boolean;
       } = {}
     ) => {
+      const epoch = sessionEpochRef.current;
       const res = await pgApi.searchInvoices({
         status: params.status,
         overdueOnly: params.overdueOnly,
@@ -556,8 +645,21 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         page: params.page ?? 0,
         size: 12,
       });
+      if (sessionEpochRef.current !== epoch) return;
       setInvoices((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setInvoicesMeta(toMeta(res));
+      const isUnfilteredFirstPage =
+        !params.status &&
+        !params.overdueOnly &&
+        !params.propertyId &&
+        !params.search &&
+        (params.page ?? 0) === 0;
+      if (isUnfilteredFirstPage) {
+        const items = Array.isArray(res.items) ? res.items : [];
+        setPayableInvoices(
+          items.filter((inv) => inv.status !== 'PAID' && inv.status !== 'CANCELLED' && inv.balanceDue > 0)
+        );
+      }
     },
     []
   );
@@ -571,12 +673,14 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         append?: boolean;
       } = {}
     ) => {
+      const epoch = sessionEpochRef.current;
       const res = await pgApi.searchPayments({
         paymentMethod: params.paymentMethod,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
+      if (sessionEpochRef.current !== epoch) return;
       setPayments((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setPaymentsMeta(toMeta(res));
     },
@@ -594,6 +698,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         append?: boolean;
       } = {}
     ) => {
+      const epoch = sessionEpochRef.current;
       const res = await pgApi.searchComplaints({
         status: params.status,
         priority: params.priority,
@@ -602,6 +707,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         page: params.page ?? 0,
         size: 12,
       });
+      if (sessionEpochRef.current !== epoch) return;
       setComplaints((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setComplaintsMeta(toMeta(res));
     },
@@ -612,21 +718,71 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     async (
       params: { propertyId?: string; search?: string; page?: number; append?: boolean } = {}
     ) => {
+      const epoch = sessionEpochRef.current;
       const res = await pgApi.searchAnnouncements({
         propertyId: params.propertyId,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
+      if (sessionEpochRef.current !== epoch) return;
       setAnnouncements((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setAnnouncementsMeta(toMeta(res));
     },
     []
   );
 
+  const resetPortalState = useCallback(() => {
+    setLoading(false);
+    setRefreshing(false);
+    setDashboardStats(null);
+    setOwnerProfile(null);
+    setProperties([]);
+    setPropertiesMeta(EMPTY_META);
+    setRooms([]);
+    setRoomsMeta(EMPTY_META);
+    setOwnerBeds([]);
+    setResidents([]);
+    setResidentsMeta(EMPTY_META);
+    setInvitations([]);
+    setInvitationsMeta(EMPTY_META);
+    setBookings([]);
+    setBookingsMeta(EMPTY_META);
+    setInvoices([]);
+    setPayableInvoices([]);
+    setInvoicesMeta(EMPTY_META);
+    setPayments([]);
+    setPaymentsMeta(EMPTY_META);
+    setComplaints([]);
+    setComplaintsMeta(EMPTY_META);
+    setAnnouncements([]);
+    setAnnouncementsMeta(EMPTY_META);
+    setResidentDashboard(null);
+    setResidentProfile(null);
+    setAssignedRoom(null);
+    setFoodMenu([]);
+    setActiveReceipt(null);
+    setNotifications([]);
+    setUnreadNotificationsCount(0);
+    setPaymentSubmissions([]);
+    setRentLedger([]);
+    setRentRevisions([]);
+    setGatewayOrders([]);
+    setOwnerGatewayStatus(null);
+    setError(null);
+  }, []);
+
+  const userId = user?.id ?? null;
+  const userRole = user?.role ?? null;
+
   const loadRoleData = useCallback(
     async (isPullRefresh: boolean) => {
-      if (!isAuthenticated || !user) return;
+      if (!isAuthenticated || !userId || !userRole) return;
+      const sessionEpoch = sessionEpochRef.current;
+      const loadEpoch = ++loadEpochRef.current;
+      const isStale = () =>
+        sessionEpochRef.current !== sessionEpoch || loadEpochRef.current !== loadEpoch;
+
       if (isPullRefresh) {
         setRefreshing(true);
       } else {
@@ -635,54 +791,106 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       setError(null);
 
       try {
-        if (user.role === 'OWNER') {
+        if (userRole === 'OWNER') {
           const [dash, profile] = await Promise.all([
             pgApi.getOwnerDashboard(),
             pgApi.getOwnerProfile(),
-            fetchFoodMenu().catch(() => []),
-            fetchProperties({ page: 0 }),
-            fetchRooms({ page: 0 }),
-            fetchOwnerBeds(),
-            fetchResidents({ page: 0 }),
-            fetchInvitations({ page: 0 }),
-            fetchBookings({ page: 0 }),
-            fetchInvoices({ page: 0 }),
-            fetchPayments({ page: 0 }),
-            fetchComplaints({ page: 0 }),
-            fetchAnnouncements({ page: 0 }),
-            fetchNotifications().catch(() => []),
-            fetchPaymentSubmissions().catch(() => []),
-            fetchRentLedger().catch(() => []),
-            fetchRentRevisions().catch(() => []),
           ]);
+          if (isStale()) return;
           setDashboardStats(dash);
           setOwnerProfile(profile);
         } else {
-          const [dash] = await Promise.all([
-            pgApi.getResidentDashboard(),
-            fetchFoodMenu().catch(() => []),
-            fetchInvoices({ page: 0 }),
-            fetchPayments({ page: 0 }),
-            fetchComplaints({ page: 0 }),
-            fetchAnnouncements({ page: 0 }),
-            fetchNotifications().catch(() => []),
-            fetchPaymentSubmissions().catch(() => []),
-            fetchRentRevisions().catch(() => []),
-          ]);
+          const dash = await pgApi.getResidentDashboard();
+          if (isStale()) return;
           setResidentDashboard(dash);
           setResidentProfile(dash.profile);
           setAssignedRoom(dash.assignedRoom ?? null);
         }
+
+        if (!isPullRefresh && !isStale()) {
+          setLoading(false);
+        }
+
+        if (!isStale()) {
+          syncFcmDeviceToken(userId).catch(() => undefined);
+        }
+
+        const secondaryBatches: Array<Array<() => Promise<unknown>>> =
+          userRole === 'OWNER'
+            ? [
+                [
+                  () => fetchProperties({ page: 0 }),
+                  () => fetchRooms({ page: 0 }),
+                  () => fetchOwnerBeds(),
+                  () => fetchResidents({ page: 0 }),
+                ],
+                [
+                  () => fetchBookings({ page: 0 }),
+                  () => fetchInvoices({ page: 0 }),
+                  () => fetchPayments({ page: 0 }),
+                  () => fetchPaymentSubmissions(),
+                ],
+                [
+                  () => fetchInvitations({ page: 0 }),
+                  () => fetchComplaints({ page: 0 }),
+                  () => fetchAnnouncements({ page: 0 }),
+                  () => fetchNotifications(),
+                ],
+                [
+                  () => fetchFoodMenu(),
+                  () => fetchRentLedger(),
+                  () => fetchRentRevisions(),
+                  () => fetchGatewayOrders(),
+                  () => fetchOwnerGatewayStatus(),
+                ],
+              ]
+            : [
+                [
+                  () => fetchInvoices({ page: 0 }),
+                  () => fetchPaymentSubmissions(),
+                  () => fetchNotifications(),
+                  () => fetchFoodMenu(),
+                ],
+                [
+                  () => fetchPayments({ page: 0 }),
+                  () => fetchGatewayOrders(),
+                  () => fetchComplaints({ page: 0 }),
+                  () => fetchAnnouncements({ page: 0 }),
+                  () => fetchRentRevisions(),
+                ],
+              ];
+
+        const runSecondaryBatches = async () => {
+          for (const batch of secondaryBatches) {
+            if (isStale()) {
+              return;
+            }
+            await Promise.allSettled(batch.map((task) => task()));
+          }
+        };
+
+        if (isPullRefresh) {
+          await runSecondaryBatches();
+        } else {
+          void runSecondaryBatches();
+        }
       } catch (err) {
-        setError(readableError(err, 'Failed to sync workspace data from server.'));
+        if (!isStale()) {
+          setError(readableError(err, 'Failed to sync workspace data from server.'));
+        }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!isStale()) {
+          setLoading(false);
+          if (isPullRefresh) {
+            setRefreshing(false);
+          }
+        }
       }
     },
     [
       isAuthenticated,
-      user,
+      userId,
+      userRole,
       fetchFoodMenu,
       fetchProperties,
       fetchRooms,
@@ -698,56 +906,51 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       fetchPaymentSubmissions,
       fetchRentLedger,
       fetchRentRevisions,
+      fetchGatewayOrders,
+      fetchOwnerGatewayStatus,
     ]
   );
 
   useEffect(() => {
-    if (!isAuthenticated || !user) {
-      setDashboardStats(null);
-      setOwnerProfile(null);
-      setProperties([]);
-      setPropertiesMeta(EMPTY_META);
-      setRooms([]);
-      setRoomsMeta(EMPTY_META);
-      setOwnerBeds([]);
-      setResidents([]);
-      setResidentsMeta(EMPTY_META);
-      setInvitations([]);
-      setInvitationsMeta(EMPTY_META);
-      setBookings([]);
-      setBookingsMeta(EMPTY_META);
-      setInvoices([]);
-      setInvoicesMeta(EMPTY_META);
-      setPayments([]);
-      setPaymentsMeta(EMPTY_META);
-      setComplaints([]);
-      setComplaintsMeta(EMPTY_META);
-      setAnnouncements([]);
-      setAnnouncementsMeta(EMPTY_META);
-      setResidentDashboard(null);
-      setResidentProfile(null);
-      setAssignedRoom(null);
-      setFoodMenu([]);
-      setActiveReceipt(null);
-      setNotifications([]);
-      setUnreadNotificationsCount(0);
-      setPaymentSubmissions([]);
-      setRentLedger([]);
-      setRentRevisions([]);
-      setError(null);
+    if (!isAuthenticated || !userId || !userRole) {
+      sessionEpochRef.current += 1;
+      loadEpochRef.current += 1;
+      activeUserKeyRef.current = null;
+      resetPortalState();
       unregisterFcmDeviceToken().catch(() => undefined);
       return;
     }
 
+    const nextUserKey = `${userId}:${userRole}`;
+    if (activeUserKeyRef.current !== nextUserKey) {
+      sessionEpochRef.current += 1;
+      loadEpochRef.current += 1;
+      activeUserKeyRef.current = nextUserKey;
+      resetPortalState();
+    }
+
+    const effectSessionEpoch = sessionEpochRef.current;
     loadRoleData(false);
-    syncFcmDeviceToken().catch(() => undefined);
     const unsubscribeFcm = subscribeForegroundPushUpdates(() => {
-      loadRoleData(true);
+      if (sessionEpochRef.current === effectSessionEpoch) {
+        loadRoleData(true);
+      }
+    });
+    let lastAppState: AppStateStatus = AppState.currentState;
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      const wasBackgrounded = lastAppState === 'background' || lastAppState === 'inactive';
+      lastAppState = nextState;
+      if (wasBackgrounded && nextState === 'active' && sessionEpochRef.current === effectSessionEpoch) {
+        loadRoleData(true);
+      }
     });
     return () => {
+      sessionEpochRef.current += 1;
+      loadEpochRef.current += 1;
       unsubscribeFcm();
+      appStateSub?.remove?.();
     };
-  }, [isAuthenticated, user?.id, user?.role, loadRoleData]);
+  }, [isAuthenticated, userId, userRole, loadRoleData, resetPortalState]);
 
   const refreshAll = useCallback(async () => {
     await loadRoleData(true);
@@ -1146,6 +1349,85 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     [runMutation, loadRoleData]
   );
 
+  const getGatewayPaymentSummary = useCallback(
+    async (invoiceId: string) => pgApi.getGatewayPaymentSummary(invoiceId),
+    []
+  );
+
+  const createGatewayOrder = useCallback(
+    async (payload: {
+      invoiceId: string;
+      paymentMethod: GatewayPaymentMethod;
+      upiApp?: string;
+      idempotencyKey: string;
+    }) =>
+      runMutation(async () => {
+        const created = await pgApi.createGatewayOrder(payload);
+        setGatewayOrders((prev) => [created, ...prev.filter((o) => o.id !== created.id)]);
+        return created;
+      }, false),
+    [runMutation]
+  );
+
+  const notifyGatewayOrderReturn = useCallback(
+    async (
+      orderId: string,
+      payload: { outcomeHint: 'RETURNED' | 'CANCELLED' | 'FAILED'; reason?: string }
+    ) => {
+      const updated = await pgApi.notifyGatewayOrderReturn(orderId, payload);
+      setGatewayOrders((prev) => [updated, ...prev.filter((o) => o.id !== updated.id)]);
+      if (updated.status === 'SUCCESS') {
+        await loadRoleData(true);
+      }
+      return updated;
+    },
+    [loadRoleData]
+  );
+
+  const syncGatewayOrder = useCallback(
+    async (orderId: string) => {
+      const updated = await pgApi.syncGatewayOrder(orderId);
+      setGatewayOrders((prev) => [updated, ...prev.filter((o) => o.id !== updated.id)]);
+      if (updated.status === 'SUCCESS') {
+        await loadRoleData(true);
+      }
+      return updated;
+    },
+    [loadRoleData]
+  );
+
+  const initiateGatewayRefund = useCallback(
+    async (orderId: string, payload: { amount?: number; reason: string }) =>
+      runMutation(async () => {
+        const refund = await pgApi.initiateGatewayRefund(orderId, payload);
+        await loadRoleData(true);
+        return refund;
+      }),
+    [runMutation, loadRoleData]
+  );
+
+  const reconcileGatewayOrders = useCallback(
+    async () =>
+      runMutation(async () => {
+        const orders = await pgApi.reconcileGatewayOrders();
+        const list = Array.isArray(orders) ? orders : [];
+        setGatewayOrders(list);
+        await loadRoleData(true);
+        return list;
+      }),
+    [runMutation, loadRoleData]
+  );
+
+  const updateOwnerGatewayConfig = useCallback(
+    async (payload: Parameters<typeof pgApi.updateOwnerGatewayConfig>[0]) =>
+      runMutation(async () => {
+        const updated = await pgApi.updateOwnerGatewayConfig(payload);
+        setOwnerGatewayStatus(updated);
+        return updated;
+      }, false),
+    [runMutation]
+  );
+
   return (
     <PortalDataContext.Provider
       value={{
@@ -1192,6 +1474,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         giveBookingNotice,
         checkoutBooking,
         invoices,
+        payableInvoices,
         invoicesMeta,
         payments,
         paymentsMeta,
@@ -1240,6 +1523,17 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         fetchRentRevisions,
         proposeRentRevision,
         respondRentRevision,
+        gatewayOrders,
+        ownerGatewayStatus,
+        fetchGatewayOrders,
+        getGatewayPaymentSummary,
+        createGatewayOrder,
+        notifyGatewayOrderReturn,
+        syncGatewayOrder,
+        initiateGatewayRefund,
+        reconcileGatewayOrders,
+        fetchOwnerGatewayStatus,
+        updateOwnerGatewayConfig,
       }}
     >
       {children}

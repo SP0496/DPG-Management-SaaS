@@ -32,6 +32,9 @@ public class PaymentAuditLog {
     @Column(name = "submission_id")
     private UUID submissionId;
 
+    @Column(name = "payment_order_id")
+    private UUID paymentOrderId;
+
     @Column(name = "invoice_id")
     private UUID invoiceId;
 

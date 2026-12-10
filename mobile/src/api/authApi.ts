@@ -1,5 +1,41 @@
-import { apiRequest } from './apiClient';
-import { AuthSessionData, AuthUser } from '../types/domain';
+import { apiRequest, STARTUP_AUTH_TIMEOUT_MS } from './apiClient';
+import { AuthSessionData, AuthUser, OtpRequestData } from '../types/domain';
+
+export async function requestBackendOtp(params: {
+  phone: string;
+  fullName?: string;
+  inviteCode?: string;
+}): Promise<OtpRequestData> {
+  return apiRequest<OtpRequestData>('/auth/otp/request', {
+    method: 'POST',
+    skipAuth: true,
+    body: {
+      phone: params.phone,
+      ...(params.fullName?.trim() ? { fullName: params.fullName.trim() } : {}),
+      ...(params.inviteCode?.trim() ? { inviteCode: params.inviteCode.trim() } : {}),
+    },
+  });
+}
+
+export async function verifyBackendOtpWithServer(params: {
+  phone: string;
+  otp: string;
+  challengeId?: string;
+  fullName?: string;
+  inviteCode?: string;
+}): Promise<AuthSessionData> {
+  return apiRequest<AuthSessionData>('/auth/otp/verify', {
+    method: 'POST',
+    skipAuth: true,
+    body: {
+      phone: params.phone,
+      otp: params.otp,
+      ...(params.challengeId?.trim() ? { challengeId: params.challengeId.trim() } : {}),
+      ...(params.fullName?.trim() ? { fullName: params.fullName.trim() } : {}),
+      ...(params.inviteCode?.trim() ? { inviteCode: params.inviteCode.trim() } : {}),
+    },
+  });
+}
 
 export async function verifyFirebaseTokenWithBackend(params: {
   firebaseIdToken: string;
@@ -17,8 +53,10 @@ export async function verifyFirebaseTokenWithBackend(params: {
   });
 }
 
-export async function fetchCurrentBackendUser(): Promise<AuthUser> {
-  return apiRequest<AuthUser>('/auth/me');
+export async function fetchCurrentBackendUser(
+  timeoutMs: number = STARTUP_AUTH_TIMEOUT_MS
+): Promise<AuthUser> {
+  return apiRequest<AuthUser>('/auth/me', { timeoutMs });
 }
 
 export async function updateMyAccountName(fullName: string): Promise<AuthUser> {
@@ -33,7 +71,8 @@ export async function logoutBackendSession(refreshToken: string | null): Promise
   try {
     await apiRequest<void>('/auth/logout', {
       method: 'POST',
-      skipAuth: true,
+      skipAuth: false,
+      retryOnUnauthorized: false,
       body: { refreshToken },
     });
   } catch {

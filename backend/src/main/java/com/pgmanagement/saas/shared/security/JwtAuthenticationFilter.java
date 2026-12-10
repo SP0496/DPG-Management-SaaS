@@ -24,6 +24,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider tokenProvider;
     private final CustomUserDetailsService userDetailsService;
+    private final TokenRevocationService tokenRevocationService;
 
     @Override
     protected void doFilterInternal(
@@ -34,6 +35,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             String jwt = extractBearerToken(request);
             if (StringUtils.hasText(jwt) && tokenProvider.validateAccessToken(jwt)) {
+                String jti = tokenProvider.getJtiFromToken(jwt);
+                if (jti != null && tokenRevocationService.isAccessTokenRevoked(jti)) {
+                    log.debug("Rejected revoked access token");
+                    filterChain.doFilter(request, response);
+                    return;
+                }
                 UUID userId = tokenProvider.getUserIdFromToken(jwt);
                 UserDetails userDetails = userDetailsService.loadUserById(userId);
                 if (userDetails.isEnabled() && userDetails.isAccountNonLocked()) {

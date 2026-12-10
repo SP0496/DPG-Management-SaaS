@@ -11,7 +11,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { usePortalData } from '../../context/PortalDataContext';
 import { COLORS } from '../../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
-import { formatDateShort, formatINR } from '../../utils/displayFormatters';
+import { formatDateShort, formatINR, normalizePropertyAmenities } from '../../utils/displayFormatters';
 
 export const MyRoomScreen: React.FC = () => {
   const {
@@ -27,6 +27,11 @@ export const MyRoomScreen: React.FC = () => {
   } = usePortalData();
 
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const propertyAmenities = useMemo(
+    () => normalizePropertyAmenities(assignedRoom?.propertyAmenities),
+    [assignedRoom?.propertyAmenities]
+  );
 
   const pendingRevisions = useMemo(
     () => rentRevisions.filter((r) => r.status === 'PENDING_RESIDENT_ACCEPTANCE'),
@@ -94,9 +99,9 @@ export const MyRoomScreen: React.FC = () => {
               <Text style={TYPOGRAPHY.bodyMedium}>{assignedRoom.propertyEmergencyContact}</Text>
             </View>
 
-            {assignedRoom.propertyAmenities && assignedRoom.propertyAmenities.length > 0 ? (
-              <View style={styles.amenitiesWrap}>
-                {assignedRoom.propertyAmenities.map((amenity) => (
+            {Array.isArray(propertyAmenities) && propertyAmenities.length > 0 ? (
+              <View style={styles.amenitiesWrap} testID="property-amenities-list">
+                {propertyAmenities.map((amenity) => (
                   <View key={amenity} style={styles.amenityChip}>
                     <Text style={styles.amenityText}>{amenity}</Text>
                   </View>

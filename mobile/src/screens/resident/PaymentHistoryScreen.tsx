@@ -21,6 +21,7 @@ export const PaymentHistoryScreen: React.FC = () => {
     payments,
     paymentsMeta,
     paymentSubmissions,
+    gatewayOrders,
     activeReceipt,
     loading,
     refreshing,
@@ -68,6 +69,7 @@ export const PaymentHistoryScreen: React.FC = () => {
     id: string;
     paymentId?: string;
     submissionId?: string;
+    gatewayOrderId?: string;
     receiptNumber: string;
   }) => {
     setBusyPaymentId(params.id);
@@ -75,6 +77,7 @@ export const PaymentHistoryScreen: React.FC = () => {
       const res = await downloadAndReportReceiptPdf({
         paymentId: params.paymentId,
         submissionId: params.submissionId,
+        gatewayOrderId: params.gatewayOrderId,
         receiptNumber: params.receiptNumber,
       });
       setReceiptActionNote(`Official receipt PDF downloaded: ${res.filename}.`);
@@ -108,6 +111,48 @@ export const PaymentHistoryScreen: React.FC = () => {
         />
         <AppButton label="Search History" variant="secondary" onPress={handleSearch} />
       </AppCard>
+
+      {gatewayOrders.length > 0 ? (
+        <>
+          <SectionHeader title="Easebuzz Gateway Transactions" />
+          {gatewayOrders.map((ord) => (
+            <AppCard key={ord.id} style={styles.card}>
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <Text style={TYPOGRAPHY.h3}>{formatINR(ord.amount)}</Text>
+                  <Text style={TYPOGRAPHY.caption}>
+                    {ord.invoiceNumber} • {ord.selectedMethod.replace('_', ' ')} • {ord.merchantTxnId}
+                  </Text>
+                </View>
+                <StatusBadge
+                  label={ord.status}
+                  tone={ord.status === 'SUCCESS' ? 'navy' : 'accent'}
+                />
+              </View>
+              <Text style={TYPOGRAPHY.caption}>
+                {ord.paidAt
+                  ? `Paid: ${new Date(ord.paidAt).toLocaleString('en-IN')}`
+                  : `Created: ${formatDateShort(ord.createdAt)}`}
+                {ord.providerPaymentId ? ` | Ref: ${ord.providerPaymentId}` : ''}
+              </Text>
+              {ord.status === 'SUCCESS' ? (
+                <AppButton
+                  label="Download Receipt PDF"
+                  onPress={() =>
+                    handleDownloadPdf({
+                      id: `gw-${ord.id}`,
+                      gatewayOrderId: ord.id,
+                      receiptNumber: ord.receiptNumber || ord.merchantTxnId,
+                    })
+                  }
+                  loading={busyPaymentId === `gw-${ord.id}`}
+                  testID={`history-gateway-pdf-${ord.id}`}
+                />
+              ) : null}
+            </AppCard>
+          ))}
+        </>
+      ) : null}
 
       {paymentSubmissions.length > 0 ? (
         <>

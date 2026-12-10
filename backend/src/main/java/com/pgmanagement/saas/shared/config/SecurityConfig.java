@@ -3,9 +3,14 @@ package com.pgmanagement.saas.shared.config;
 import com.pgmanagement.saas.shared.security.CustomAccessDeniedHandler;
 import com.pgmanagement.saas.shared.security.JwtAuthenticationEntryPoint;
 import com.pgmanagement.saas.shared.security.JwtAuthenticationFilter;
+import com.pgmanagement.saas.shared.security.SecurityProperties;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -21,6 +26,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
+@EnableConfigurationProperties(SecurityProperties.class)
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -28,6 +34,13 @@ public class SecurityConfig {
     private final CustomAccessDeniedHandler accessDeniedHandler;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final CorsConfigurationSource corsConfigurationSource;
+    private final Environment environment;
+
+    @Value("${app.sms.dev-otp-retrieval.enabled:false}")
+    private boolean devOtpRetrievalEnabled;
+
+    @Value("${app.sms.provider:mock}")
+    private String smsProviderName;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -58,19 +71,31 @@ public class SecurityConfig {
                                 .policy("geolocation=(), microphone=(), camera=()")
                         )
                 )
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/health", "/actuator/health", "/actuator/health/**").permitAll()
-                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/auth/firebase/verify", "/auth/otp/verify", "/auth/refresh", "/auth/logout").permitAll()
-                        .requestMatchers("/owners/**").hasRole("OWNER")
-                        .requestMatchers("/properties/**").hasRole("OWNER")
-                        .requestMatchers("/rooms/**").hasRole("OWNER")
-                        .requestMatchers("/residents/me/**").hasRole("RESIDENT")
-                        .requestMatchers("/residents/**").hasRole("OWNER")
-                        .anyRequest().authenticated()
-                );
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers(HttpMethod.GET, "/health", "/actuator/health", "/actuator/health/**").permitAll();
+                    auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    auth.requestMatchers(HttpMethod.POST, "/auth/otp/request", "/auth/otp/verify", "/auth/firebase/verify", "/auth/token/refresh", "/auth/refresh", "/auth/logout").permitAll();
+                    auth.requestMatchers(HttpMethod.POST, "/payments/gateway/webhooks/easebuzz").permitAll();
+                    auth.requestMatchers("/payments/gateway/callback/easebuzz/**").permitAll();
+                    if (isDevOtpRetrievalPermitted()) {
+                        auth.requestMatchers(HttpMethod.GET, "/dev/auth/otp").permitAll();
+                    }
+                    auth.requestMatchers("/owners/**").hasRole("OWNER");
+                    auth.requestMatchers("/properties/**").hasRole("OWNER");
+                    auth.requestMatchers("/rooms/**").hasRole("OWNER");
+                    auth.requestMatchers("/residents/me/**").hasRole("RESIDENT");
+                    auth.requestMatchers("/residents/**").hasRole("OWNER");
+                    auth.anyRequest().authenticated();
+                });
 
         http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
+    }
+
+    private boolean isDevOtpRetrievalPermitted() {
+        return devOtpRetrievalEnabled
+                && "mock".equalsIgnoreCase(smsProviderName)
+                && !environment.acceptsProfiles(Profiles.of("prod", "production"))
+                && environment.acceptsProfiles(Profiles.of("dev", "test"));
     }
 }

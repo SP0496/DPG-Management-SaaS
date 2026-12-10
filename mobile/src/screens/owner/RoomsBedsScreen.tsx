@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { RouteProp, useRoute } from '@react-navigation/native';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { AppInput } from '../../components/AppInput';
@@ -11,6 +12,7 @@ import { LoadingView } from '../../components/LoadingView';
 import { SectionHeader } from '../../components/SectionHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { usePortalData } from '../../context/PortalDataContext';
+import { OwnerStackParamList } from '../../navigation/OwnerNavigator';
 import { COLORS } from '../../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { BedStatus, SharingType } from '../../types/domain';
@@ -25,6 +27,8 @@ const SHARING_OPTIONS: { value: SharingType; label: string }[] = [
 ];
 
 export const RoomsBedsScreen: React.FC = () => {
+  const route = useRoute<RouteProp<OwnerStackParamList, 'RoomsBeds'>>();
+  const routePropertyId = route.params?.propertyId;
   const {
     properties,
     rooms,
@@ -42,18 +46,24 @@ export const RoomsBedsScreen: React.FC = () => {
     deleteBed,
   } = usePortalData();
 
-  const [selectedPropertyId, setSelectedPropertyId] = useState<string>('ALL');
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string>(routePropertyId || 'ALL');
   const [selectedFloor, setSelectedFloor] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddRoom, setShowAddRoom] = useState(false);
 
-  const [newRoomPropertyId, setNewRoomPropertyId] = useState('');
+  const [newRoomPropertyId, setNewRoomPropertyId] = useState(routePropertyId || '');
   const [roomNumber, setRoomNumber] = useState('');
   const [floorNumber, setFloorNumber] = useState('1');
   const [sharingType, setSharingType] = useState<SharingType>('DOUBLE');
   const [baseRent, setBaseRent] = useState('9000');
   const [newBedCodes, setNewBedCodes] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedPropertyId(routePropertyId || 'ALL');
+    setNewRoomPropertyId(routePropertyId || '');
+    fetchRooms({ propertyId: routePropertyId, page: 0 }).catch(() => undefined);
+  }, [routePropertyId, fetchRooms]);
 
   const propertyOptions = useMemo(
     () => [

@@ -54,7 +54,7 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation }) => {
         </View>
         <Text style={TYPOGRAPHY.h1}>Verify Mobile Number</Text>
         <Text style={styles.subtitle}>
-          Enter the 6-digit SMS code sent by Firebase to +91 {pendingPhone ?? '----------'}.
+          Enter the 6-digit SMS code sent to +91 {pendingPhone ?? '----------'}.
         </Text>
       </View>
 

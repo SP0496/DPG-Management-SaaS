@@ -40,11 +40,13 @@ export async function downloadAndReportInvoicePdf(
 }
 
 export async function downloadAndReportReceiptPdf(
-  params: { submissionId?: string; paymentId?: string; receiptNumber: string }
+  params: { submissionId?: string; paymentId?: string; gatewayOrderId?: string; receiptNumber: string }
 ): Promise<PdfDownloadResult> {
-  const res = params.submissionId
-    ? await pgApi.downloadSubmissionReceiptPdf(params.submissionId)
-    : await pgApi.downloadPaymentReceiptPdf(params.paymentId!);
+  const res = params.gatewayOrderId
+    ? await pgApi.downloadGatewayOrderReceiptPdf(params.gatewayOrderId)
+    : params.submissionId
+      ? await pgApi.downloadSubmissionReceiptPdf(params.submissionId)
+      : await pgApi.downloadPaymentReceiptPdf(params.paymentId!);
 
   const isValidPdf = startsWithPdfHeader(res.arrayBuffer);
   const sizeKb = Math.max(1, Math.round(res.arrayBuffer.byteLength / 1024));

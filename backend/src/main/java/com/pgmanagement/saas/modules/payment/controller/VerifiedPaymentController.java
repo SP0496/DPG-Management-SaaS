@@ -7,6 +7,7 @@ import com.pgmanagement.saas.modules.payment.dto.response.PaymentSubmissionRespo
 import com.pgmanagement.saas.modules.payment.dto.response.RentLedgerEntryResponse;
 import com.pgmanagement.saas.modules.payment.dto.response.ResidentCheckoutDetailsResponse;
 import com.pgmanagement.saas.modules.payment.entity.PaymentSubmissionStatus;
+import com.pgmanagement.saas.modules.payment.service.PaymentDocumentService;
 import com.pgmanagement.saas.modules.payment.service.VerifiedPaymentService;
 import com.pgmanagement.saas.shared.dto.ApiResponse;
 import com.pgmanagement.saas.shared.security.TenantContext;
@@ -14,8 +15,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -38,6 +37,7 @@ import java.util.UUID;
 public class VerifiedPaymentController {
 
     private final VerifiedPaymentService verifiedPaymentService;
+    private final PaymentDocumentService paymentDocumentService;
 
     @GetMapping("/resident/checkout-details/{invoiceId}")
     @PreAuthorize("hasRole('RESIDENT')")
@@ -116,16 +116,23 @@ public class VerifiedPaymentController {
     }
 
     @GetMapping(value = "/submissions/{submissionId}/receipt/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    @Operation(summary = "Download official verified payment receipt as PDF (fails unless CONFIRMED)")
-    public ResponseEntity<byte[]> downloadSubmissionReceiptPdf(@PathVariable UUID submissionId) {
-        byte[] pdf = verifiedPaymentService.generateSubmissionReceiptPdfBytes(
+    @Operation(summary = "View or download official verified payment receipt as PDF (fails unless CONFIRMED)")
+    public ResponseEntity<byte[]> downloadSubmissionReceiptPdf(
+            @PathVariable UUID submissionId,
+            @RequestParam(defaultValue = "false") boolean inline) {
+        PaymentDocumentService.PdfDownloadResult res = paymentDocumentService.downloadReceiptPdfForSubmission(
                 submissionId, TenantContext.currentUserId(), TenantContext.currentRole());
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_PDF);
-        headers.setContentDisposition(ContentDisposition.attachment()
-                .filename("receipt-" + submissionId.toString().substring(0, 8) + ".pdf")
-                .build());
-        return ResponseEntity.ok().headers(headers).body(pdf);
+        return PaymentDocumentController.pdfResponse(res, inline);
+    }
+
+    @GetMapping(value = "/submissions/{submissionId}/invoice/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    @Operation(summary = "View or download paid rent invoice PDF for a confirmed payment submission")
+    public ResponseEntity<byte[]> downloadSubmissionInvoicePdf(
+            @PathVariable UUID submissionId,
+            @RequestParam(defaultValue = "false") boolean inline) {
+        PaymentDocumentService.PdfDownloadResult res = paymentDocumentService.downloadPaidInvoicePdfForSubmission(
+                submissionId, TenantContext.currentUserId(), TenantContext.currentRole());
+        return PaymentDocumentController.pdfResponse(res, inline);
     }
 
     @GetMapping("/ledger")

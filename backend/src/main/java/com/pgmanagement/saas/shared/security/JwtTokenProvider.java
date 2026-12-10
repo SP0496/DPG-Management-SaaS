@@ -57,6 +57,7 @@ public class JwtTokenProvider {
         Date expiry = new Date(now.getTime() + accessExpirationMs);
 
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(principal.getId().toString())
                 .claim(CLAIM_TYPE, TYPE_ACCESS)
                 .claim("role", principal.getRole().name())
@@ -90,6 +91,14 @@ public class JwtTokenProvider {
 
     public UUID getUserIdFromToken(String token) {
         return UUID.fromString(parseClaims(token).getSubject());
+    }
+
+    public String getJtiFromToken(String token) {
+        return parseClaims(token).getId();
+    }
+
+    public Date getExpirationFromToken(String token) {
+        return parseClaims(token).getExpiration();
     }
 
     public boolean validateAccessToken(String token) {

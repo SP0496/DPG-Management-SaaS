@@ -113,6 +113,12 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.NOT_FOUND, "Not Found", ex.getMessage(), request, null);
     }
 
+    @ExceptionHandler(ServiceUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleServiceUnavailable(
+            ServiceUnavailableException ex, HttpServletRequest request) {
+        return buildError(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable", ex.getMessage(), request, null);
+    }
+
     @ExceptionHandler({ConflictException.class, OptimisticLockingFailureException.class})
     public ResponseEntity<ErrorResponse> handleConflict(
             Exception ex, HttpServletRequest request) {

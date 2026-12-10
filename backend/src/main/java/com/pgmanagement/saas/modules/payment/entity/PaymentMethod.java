@@ -6,6 +6,10 @@ package com.pgmanagement.saas.modules.payment.entity;
 public enum PaymentMethod {
     UPI_INTENT,
     UPI_QR,
+    UPI_GATEWAY,
+    DEBIT_CARD,
+    CREDIT_CARD,
+    NET_BANKING,
     NEFT,
     IMPS,
     CASH,

@@ -11,6 +11,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     plugins.push('@react-native-firebase/app');
   }
 
+  const runtimeEnv: Record<string, string | undefined> = typeof process !== 'undefined' ? process.env : {};
+  const rawEnvAuthProvider = runtimeEnv['EXPO_PUBLIC_AUTH_PROVIDER'];
+  const rawAuthProvider = typeof rawEnvAuthProvider === 'string' ? rawEnvAuthProvider.trim().toLowerCase() : '';
+  const authProvider = rawAuthProvider === 'firebase' ? 'firebase' : 'backend';
+
   return {
     ...config,
     name: config.name ?? 'PG Management',
@@ -24,6 +29,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     extra: {
       ...(config.extra ?? {}),
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'http://10.0.2.2:8080/api/v1',
+      authProvider,
       firebaseConfigured: hasGoogleServices,
     },
   };

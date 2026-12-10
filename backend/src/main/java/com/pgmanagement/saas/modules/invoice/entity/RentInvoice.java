@@ -115,4 +115,31 @@ public class RentInvoice extends BaseAuditEntity {
     @Builder.Default
     @Column(name = "paid_amount_paise", nullable = false)
     private long paidAmountPaise = 0L;
+
+    @Column(name = "active_billing_key", unique = true, length = 120)
+    private String activeBillingKey;
+
+    @Builder.Default
+    @Column(name = "prorated", nullable = false)
+    private boolean prorated = false;
+
+    @Column(name = "occupied_days")
+    private Integer occupiedDays;
+
+    @Column(name = "total_month_days")
+    private Integer totalMonthDays;
+
+    @Builder.Default
+    @Column(name = "tax_amount_paise", nullable = false)
+    private long taxAmountPaise = 0L;
+
+    @Builder.Default
+    @Column(name = "discount_amount_paise", nullable = false)
+    private long discountAmountPaise = 0L;
+
+    @Column(name = "late_fee_applied_at")
+    private Instant lateFeeAppliedAt;
+
+    @Column(name = "paid_invoice_issued_at")
+    private Instant paidInvoiceIssuedAt;
 }

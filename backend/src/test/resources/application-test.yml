@@ -21,6 +21,38 @@ app:
     rate-limit:
       auth-per-minute: 500
       general-per-minute: 5000
+    owner-phones: "+919800000001,+919800000002"
+  sms:
+    provider: mock
+    otp-hmac-secret: "test-only-dedicated-otp-hmac-secret-minimum-32-bytes!!"
+    allow-in-memory-fallback: true
+    dev-otp-retrieval:
+      enabled: true
+    otp-expiration-seconds: 300
+    resend-cooldown-seconds: 60
+    max-verify-attempts: 3
+    hourly-phone-limit: 10
   firebase:
     enabled: false
     owner-phones: "+919800000001,+919800000002"
+  payment:
+    provider: EASEBUZZ
+    public-callback-base-url: "http://localhost:8080/api/v1"
+    easebuzz:
+      env: test
+      key: "TEST_EASEBUZZ_KEY"
+      salt: "TEST_EASEBUZZ_SALT"
+      slices-enabled: false
+      sub-merchant-enabled: false
+      seamless-upi-enabled: false
+      require-owner-onboarding: false
+  billing:
+    automation:
+      enabled: false
+      create-on-booking: false
+      run-on-startup: false
+      scheduler-enabled: false
+      auto-settle-on-checkout: false
+      overdue-repeat-days: 7
+  storage:
+    documents-dir: ${java.io.tmpdir}/stayledger-test-documents

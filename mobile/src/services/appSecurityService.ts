@@ -125,9 +125,11 @@ export async function deletePinCredential(): Promise<void> {
 
 export async function getDeviceBiometricCapabilities(): Promise<BiometricCapabilities> {
   try {
-    const hasHardware = await LocalAuthentication.hasHardwareAsync();
-    const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-    const supportedTypes = await LocalAuthentication.supportedAuthenticationTypesAsync();
+    const [hasHardware, isEnrolled, supportedTypes] = await Promise.all([
+      LocalAuthentication.hasHardwareAsync(),
+      LocalAuthentication.isEnrolledAsync(),
+      LocalAuthentication.supportedAuthenticationTypesAsync(),
+    ]);
 
     const supportsFingerprint = supportedTypes.includes(
       LocalAuthentication.AuthenticationType.FINGERPRINT

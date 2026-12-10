@@ -1,6 +1,8 @@
 package com.pgmanagement.saas.modules.notification.controller;
 
 import com.pgmanagement.saas.modules.notification.dto.request.RegisterDeviceTokenRequest;
+import com.pgmanagement.saas.modules.notification.dto.request.UpdateNotificationPreferenceRequest;
+import com.pgmanagement.saas.modules.notification.dto.response.NotificationPreferenceResponse;
 import com.pgmanagement.saas.modules.notification.dto.response.NotificationResponse;
 import com.pgmanagement.saas.modules.notification.service.NotificationService;
 import com.pgmanagement.saas.shared.dto.ApiResponse;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -72,5 +75,22 @@ public class NotificationController {
     public ResponseEntity<ApiResponse<Void>> deactivateDeviceToken(@PathVariable String token) {
         notificationService.deactivateDeviceToken(TenantContext.currentUserId(), token);
         return ResponseEntity.ok(ApiResponse.ok("Device token deactivated"));
+    }
+
+    @GetMapping("/preferences")
+    @Operation(summary = "Get notification preferences for authenticated resident or owner")
+    public ResponseEntity<ApiResponse<NotificationPreferenceResponse>> getPreferences() {
+        NotificationPreferenceResponse pref = notificationService.getMyPreferences(
+                TenantContext.currentUserId(), TenantContext.currentRole());
+        return ResponseEntity.ok(ApiResponse.success(pref));
+    }
+
+    @PutMapping("/preferences")
+    @Operation(summary = "Update notification preferences for authenticated resident or owner")
+    public ResponseEntity<ApiResponse<NotificationPreferenceResponse>> updatePreferences(
+            @Valid @RequestBody UpdateNotificationPreferenceRequest request) {
+        NotificationPreferenceResponse updated = notificationService.updateMyPreferences(
+                TenantContext.currentUserId(), TenantContext.currentRole(), request);
+        return ResponseEntity.ok(ApiResponse.success(updated, "Notification preferences updated"));
     }
 }

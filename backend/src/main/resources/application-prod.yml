@@ -23,4 +23,11 @@ logging:
     root: WARN
     com.pgmanagement.saas: INFO
     org.springframework.security: WARN
+    org.springframework.web.client: WARN
+    org.springframework.http.client: WARN
+    org.apache.hc.client5.http.wire: OFF
     org.hibernate.SQL: OFF
+
+app:
+  sms:
+    allow-in-memory-fallback: false

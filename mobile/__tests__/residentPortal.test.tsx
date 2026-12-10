@@ -54,7 +54,7 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
     );
   });
 
-  function buildFullResidentFetchMock() {
+  function buildFullResidentFetchMock(assignedRoomOverrides?: Record<string, unknown>) {
     return jest.fn((url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
 
@@ -69,6 +69,38 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
         });
       }
       if (url.endsWith('/residents/me/dashboard')) {
+        const baseAssignedRoom: Record<string, unknown> = {
+          bookingId: 'bk-9',
+          propertyId: 'prop-9',
+          propertyName: 'Maple Executive PG',
+          propertyAddress: 'Whitefield, Bengaluru',
+          propertyEmergencyContact: '+919900112233',
+          propertyAmenities: ['WiFi', 'Power Backup', 'Laundry'],
+          defaultBillingDay: 5,
+          gracePeriodDays: 3,
+          lateFeeAmount: 250,
+          ownerBusinessName: 'Maple Hospitality Pvt Ltd',
+          ownerPhone: '+919800000001',
+          roomId: 'rm-9',
+          roomNumber: '402',
+          floorNumber: 4,
+          roomType: 'SINGLE',
+          hasAttachedBathroom: true,
+          hasBalcony: true,
+          bedId: 'bd-9',
+          bedNumber: '402-A',
+          bookingStatus: 'ACTIVE',
+          checkInDate: '2026-10-15',
+          agreedMonthlyRent: 14500,
+          securityDepositAmount: 25000,
+          nextDueDate: '2026-11-05',
+          ...(assignedRoomOverrides ?? {}),
+        };
+        Object.keys(baseAssignedRoom).forEach((key) => {
+          if (baseAssignedRoom[key] === undefined) {
+            delete baseAssignedRoom[key];
+          }
+        });
         return jsonResponse({
           profile: {
             id: 'rp-9',
@@ -83,32 +115,7 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
             permanentAddress: 'Indiranagar, Bengaluru',
             kycVerified: true,
           },
-          assignedRoom: {
-            bookingId: 'bk-9',
-            propertyId: 'prop-9',
-            propertyName: 'Maple Executive PG',
-            propertyAddress: 'Whitefield, Bengaluru',
-            propertyEmergencyContact: '+919900112233',
-            propertyAmenities: ['WiFi', 'Power Backup', 'Laundry'],
-            defaultBillingDay: 5,
-            gracePeriodDays: 3,
-            lateFeeAmount: 250,
-            ownerBusinessName: 'Maple Hospitality Pvt Ltd',
-            ownerPhone: '+919800000001',
-            roomId: 'rm-9',
-            roomNumber: '402',
-            floorNumber: 4,
-            roomType: 'SINGLE',
-            hasAttachedBathroom: true,
-            hasBalcony: true,
-            bedId: 'bd-9',
-            bedNumber: '402-A',
-            bookingStatus: 'ACTIVE',
-            checkInDate: '2026-10-15',
-            agreedMonthlyRent: 14500,
-            securityDepositAmount: 25000,
-            nextDueDate: '2026-11-05',
-          },
+          assignedRoom: baseAssignedRoom,
           outstandingBalance: 15000,
           overdueBalance: 0,
           overdueInvoicesCount: 0,
@@ -414,4 +421,60 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
     expect(await screen.findByText('Temporary server connection issue')).toBeTruthy();
     expect(screen.getByText('Awaiting room and bed allocation')).toBeTruthy();
   });
+
+  it.each([
+    {
+      label: 'valid array',
+      propertyAmenities: ['WiFi', 'Power Backup', 'Laundry'],
+      expectedChips: ['WiFi', 'Power Backup', 'Laundry'],
+    },
+    {
+      label: 'backend comma-separated string',
+      propertyAmenities: 'WiFi, Power Backup, RO Water',
+      expectedChips: ['WiFi', 'Power Backup', 'RO Water'],
+    },
+    {
+      label: 'missing field',
+      propertyAmenities: undefined,
+      expectedChips: [],
+    },
+    {
+      label: 'null value',
+      propertyAmenities: null,
+      expectedChips: [],
+    },
+    {
+      label: 'empty array',
+      propertyAmenities: [],
+      expectedChips: [],
+    },
+    {
+      label: 'non-array object',
+      propertyAmenities: { wifi: true },
+      expectedChips: [],
+    },
+  ])(
+    'renders MyRoomScreen safely for $label propertyAmenities without crashing',
+    async ({ propertyAmenities, expectedChips }) => {
+      const fetchMock = buildFullResidentFetchMock({ propertyAmenities });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      const screen = render(<App />);
+
+      fireEvent.press(await screen.findByText('My Room & Property'));
+      expect(await screen.findByText('Maple Executive PG')).toBeTruthy();
+      expect(screen.getByText('Room 402')).toBeTruthy();
+      expect(screen.getByText('Bed 402-A')).toBeTruthy();
+      expect(screen.getByText('Maple Hospitality Pvt Ltd')).toBeTruthy();
+
+      if (expectedChips.length > 0) {
+        expect(screen.getByTestId('property-amenities-list')).toBeTruthy();
+        for (const chip of expectedChips) {
+          expect(screen.getByText(chip)).toBeTruthy();
+        }
+      } else {
+        expect(screen.queryByTestId('property-amenities-list')).toBeNull();
+      }
+    }
+  );
 });

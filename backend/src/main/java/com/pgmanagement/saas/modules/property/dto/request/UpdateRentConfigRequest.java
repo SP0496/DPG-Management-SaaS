@@ -24,4 +24,12 @@ public class UpdateRentConfigRequest {
     @NotNull(message = "Late fee amount is required")
     @DecimalMin(value = "0.00", message = "Late fee cannot be negative")
     private BigDecimal lateFeeAmount;
+
+    private Boolean gstEnabled;
+
+    @Min(value = 0, message = "GST rate cannot be negative")
+    @Max(value = 2800, message = "GST rate cannot exceed 28% (2800 bps)")
+    private Integer gstRateBps;
+
+    private Boolean autoLateFeeEnabled;
 }

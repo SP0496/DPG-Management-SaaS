@@ -24,6 +24,7 @@ export const OwnerPaymentsScreen: React.FC = () => {
     payments,
     paymentsMeta,
     paymentSubmissions,
+    gatewayOrders,
     rentLedger,
     loading,
     refreshing,
@@ -36,6 +37,8 @@ export const OwnerPaymentsScreen: React.FC = () => {
     confirmPaymentSubmission,
     rejectPaymentSubmission,
     fetchRentLedger,
+    initiateGatewayRefund,
+    reconcileGatewayOrders,
   } = usePortalData();
 
   const [showRecordForm, setShowRecordForm] = useState(false);
@@ -49,6 +52,9 @@ export const OwnerPaymentsScreen: React.FC = () => {
   const [submissionRemarks, setSubmissionRemarks] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busyReceiptId, setBusyReceiptId] = useState<string | null>(null);
+  const [refundingOrderId, setRefundingOrderId] = useState<string | null>(null);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundReason, setRefundReason] = useState('');
 
   // Rent payment ledger filters
   const [ledgerPropertyId, setLedgerPropertyId] = useState<string>('ALL');
@@ -130,6 +136,31 @@ export const OwnerPaymentsScreen: React.FC = () => {
     }
   };
 
+  const handleReconcileGateway = async () => {
+    const synced = await reconcileGatewayOrders();
+    setFeedback(`Gateway reconciliation complete (${synced.length} Easebuzz orders synced).`);
+  };
+
+  const handleConfirmRefund = async (orderId: string) => {
+    if (refundReason.trim().length < 3) {
+      setFeedback('Enter a refund reason (at least 3 characters).');
+      return;
+    }
+    const amtNum = refundAmount.trim() ? Number(refundAmount.trim()) : undefined;
+    if (amtNum !== undefined && (!Number.isFinite(amtNum) || amtNum <= 0)) {
+      setFeedback('Enter a valid positive refund amount.');
+      return;
+    }
+    const res = await initiateGatewayRefund(orderId, {
+      amount: amtNum,
+      reason: refundReason.trim(),
+    });
+    setRefundingOrderId(null);
+    setRefundAmount('');
+    setRefundReason('');
+    setFeedback(`Refund ${res.merchantRefundId} (${formatINR(res.amount)}) status: ${res.status}.`);
+  };
+
   if (loading && payments.length === 0 && paymentSubmissions.length === 0) {
     return <LoadingView message="Loading payments and bank verification queue..." />;
   }
@@ -147,6 +178,133 @@ export const OwnerPaymentsScreen: React.FC = () => {
           <Text style={TYPOGRAPHY.bodyMedium}>{feedback}</Text>
         </AppCard>
       ) : null}
+
+      <SectionHeader
+        title="Gateway Payments & Settlements (Easebuzz)"
+        actionLabel="Sync & Reconcile"
+        onActionPress={handleReconcileGateway}
+      />
+
+      {gatewayOrders.length === 0 ? (
+        <EmptyState
+          iconName="card-outline"
+          title="No Easebuzz Gateway Payments Yet"
+          message="Resident UPI, Card, and Net Banking rent payments verified by Easebuzz appear here automatically without manual approval."
+        />
+      ) : (
+        gatewayOrders.map((ord) => {
+          const isReceived = ord.status === 'SUCCESS';
+          const canRefund = ord.status === 'SUCCESS' || ord.status === 'PARTIALLY_REFUNDED';
+          const refundable = Math.max(0, ord.amount - (ord.refundedAmount ?? 0));
+          return (
+            <AppCard key={ord.id} highlighted={isReceived} style={styles.card}>
+              <View style={styles.row}>
+                <View style={{ flex: 1 }}>
+                  <Text style={TYPOGRAPHY.h3}>
+                    {ord.residentName} • {formatINR(ord.amount)}
+                  </Text>
+                  <Text style={TYPOGRAPHY.caption}>
+                    {ord.propertyName} | Room {ord.roomNumber} ({ord.bedCode})
+                    {ord.residentPhone ? ` | ${ord.residentPhone}` : ''}
+                  </Text>
+                </View>
+                <StatusBadge
+                  label={isReceived ? 'RECEIVED' : ord.status}
+                  tone={isReceived ? 'navy' : 'accent'}
+                />
+              </View>
+
+              <View style={styles.detailBox}>
+                <Text style={TYPOGRAPHY.bodyMedium}>
+                  Method: {ord.selectedMethod.replace('_', ' ')} | Ref:{' '}
+                  {ord.providerPaymentId || ord.bankRefNum || ord.merchantTxnId}
+                </Text>
+                <Text style={TYPOGRAPHY.caption}>
+                  Invoice: {ord.invoiceNumber} |{' '}
+                  {ord.paidAt
+                    ? `Paid: ${new Date(ord.paidAt).toLocaleString('en-IN')}`
+                    : `Created: ${formatDateShort(ord.createdAt)}`}
+                </Text>
+                <Text style={TYPOGRAPHY.caption} testID={`gateway-settlement-${ord.id}`}>
+                  Settlement Status: {ord.settlementStatus}
+                  {ord.settlementReference ? ` (UTR: ${ord.settlementReference})` : ''}
+                  {ord.splitLabel ? ` | Split: ${ord.splitLabel}` : ''}
+                </Text>
+                {ord.refundedAmount > 0 ? (
+                  <Text style={TYPOGRAPHY.caption}>
+                    Refunded: {formatINR(ord.refundedAmount)}
+                  </Text>
+                ) : null}
+              </View>
+
+              {canRefund ? (
+                <View style={styles.actionRow}>
+                  <AppButton
+                    label="Receipt PDF"
+                    variant="secondary"
+                    onPress={async () => {
+                      setBusyReceiptId(ord.id);
+                      try {
+                        const res = await downloadAndReportReceiptPdf({
+                          gatewayOrderId: ord.id,
+                          receiptNumber: ord.receiptNumber || ord.merchantTxnId,
+                        });
+                        setFeedback(`Receipt PDF downloaded: ${res.filename}.`);
+                      } finally {
+                        setBusyReceiptId(null);
+                      }
+                    }}
+                    loading={busyReceiptId === ord.id}
+                    style={styles.flexBtn}
+                  />
+                  {refundable > 0 ? (
+                    <AppButton
+                      label={refundingOrderId === ord.id ? 'Close Refund' : 'Refund'}
+                      variant="secondary"
+                      onPress={() => {
+                        if (refundingOrderId === ord.id) {
+                          setRefundingOrderId(null);
+                        } else {
+                          setRefundingOrderId(ord.id);
+                          setRefundAmount(String(refundable));
+                          setRefundReason('');
+                        }
+                      }}
+                      testID={`open-refund-${ord.id}`}
+                      style={styles.flexBtn}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+
+              {refundingOrderId === ord.id ? (
+                <View style={styles.detailBox}>
+                  <AppInput
+                    label={`Refund Amount (Max ${formatINR(refundable)})`}
+                    value={refundAmount}
+                    onChangeText={setRefundAmount}
+                    keyboardType="decimal-pad"
+                    testID={`refund-amount-${ord.id}`}
+                  />
+                  <AppInput
+                    label="Refund Reason"
+                    value={refundReason}
+                    onChangeText={setRefundReason}
+                    placeholder="Duplicate payment or checkout adjustment"
+                    testID={`refund-reason-${ord.id}`}
+                  />
+                  <AppButton
+                    label="Confirm Gateway Refund"
+                    onPress={() => handleConfirmRefund(ord.id)}
+                    loading={mutating}
+                    testID={`confirm-refund-${ord.id}`}
+                  />
+                </View>
+              ) : null}
+            </AppCard>
+          );
+        })
+      )}
 
       {pendingSubmissions.length === 0 ? (
         <EmptyState

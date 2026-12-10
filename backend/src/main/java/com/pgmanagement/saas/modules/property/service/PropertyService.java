@@ -1,11 +1,14 @@
 package com.pgmanagement.saas.modules.property.service;
 
+import com.pgmanagement.saas.modules.owner.entity.OwnerProfile;
+import com.pgmanagement.saas.modules.owner.repository.OwnerProfileRepository;
 import com.pgmanagement.saas.modules.property.dto.request.PropertyRequest;
 import com.pgmanagement.saas.modules.property.dto.request.UpdateRentConfigRequest;
 import com.pgmanagement.saas.modules.property.dto.response.PropertyResponse;
 import com.pgmanagement.saas.modules.property.entity.Property;
 import com.pgmanagement.saas.modules.property.repository.PropertyRepository;
 import com.pgmanagement.saas.shared.dto.PagedResponse;
+import com.pgmanagement.saas.shared.exception.BadRequestException;
 import com.pgmanagement.saas.shared.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -21,6 +24,7 @@ import java.util.UUID;
 public class PropertyService {
 
     private final PropertyRepository propertyRepository;
+    private final OwnerProfileRepository ownerProfileRepository;
 
     @Transactional
     public PropertyResponse createProperty(UUID ownerId, PropertyRequest request) {
@@ -62,6 +66,26 @@ public class PropertyService {
         property.setDefaultBillingDay(request.getDefaultBillingDay());
         property.setGracePeriodDays(request.getGracePeriodDays());
         property.setLateFeeAmount(request.getLateFeeAmount());
+        if (request.getAutoLateFeeEnabled() != null) {
+            property.setAutoLateFeeEnabled(request.getAutoLateFeeEnabled());
+        }
+        if (request.getGstEnabled() != null) {
+            int nextRateBps = request.getGstRateBps() != null ? request.getGstRateBps() : property.getGstRateBps();
+            if (Boolean.TRUE.equals(request.getGstEnabled())) {
+                if (nextRateBps <= 0) {
+                    throw new BadRequestException("Provide a positive gstRateBps when enabling GST");
+                }
+                OwnerProfile ownerProfile = ownerProfileRepository.findByUserId(ownerId).orElse(null);
+                if (ownerProfile == null || ownerProfile.getGstNumber() == null || ownerProfile.getGstNumber().isBlank()) {
+                    throw new BadRequestException("Configure a valid Owner GSTIN in Owner Profile before enabling GST billing");
+                }
+                property.setGstEnabled(true);
+                property.setGstRateBps(nextRateBps);
+            } else {
+                property.setGstEnabled(false);
+                property.setGstRateBps(0);
+            }
+        }
         return PropertyResponse.from(propertyRepository.save(property));
     }
 

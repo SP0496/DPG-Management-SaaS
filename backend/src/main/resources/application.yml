@@ -33,6 +33,13 @@ spring:
       connection-timeout: 20000
       leak-detection-threshold: 60000
 
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 3000ms
+
   jpa:
     open-in-view: false
     hibernate:
@@ -86,9 +93,55 @@ app:
     rate-limit:
       auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:10}
       general-per-minute: ${RATE_LIMIT_GENERAL_PER_MINUTE:120}
+    owner-phones: ${OWNER_ALLOWLIST_PHONES:}
+  sms:
+    provider: ${SMS_PROVIDER:mock}
+    api-key: ${TWOFACTOR_API_KEY:}
+    template-name: ${TWOFACTOR_OTP_TEMPLATE:STAYLEDGER_OTP}
+    otp-hmac-secret: ${OTP_HMAC_SECRET:}
+    allow-in-memory-fallback: ${SMS_ALLOW_IN_MEMORY_FALLBACK:false}
+    dev-otp-retrieval:
+      enabled: ${DEV_OTP_RETRIEVAL_ENABLED:false}
+    otp-length: ${SMS_OTP_LENGTH:6}
+    otp-expiration-seconds: ${SMS_OTP_EXPIRATION_SECONDS:300}
+    resend-cooldown-seconds: ${SMS_RESEND_COOLDOWN_SECONDS:60}
+    max-verify-attempts: ${SMS_MAX_VERIFY_ATTEMPTS:3}
+    hourly-phone-limit: ${SMS_HOURLY_PHONE_LIMIT:5}
   firebase:
     enabled: ${FIREBASE_AUTH_ENABLED:true}
     project-id: ${FIREBASE_PROJECT_ID:}
     credentials-path: ${FIREBASE_CREDENTIALS_PATH:}
     credentials-json: ${FIREBASE_SERVICE_ACCOUNT_JSON:}
     owner-phones: ${OWNER_ALLOWLIST_PHONES:}
+  payment:
+    provider: ${PAYMENT_GATEWAY_PROVIDER:EASEBUZZ}
+    public-callback-base-url: ${PAYMENT_CALLBACK_BASE_URL:http://10.0.2.2:8080/api/v1}
+    easebuzz:
+      env: ${EASEBUZZ_ENV:test}
+      key: ${EASEBUZZ_KEY:}
+      salt: ${EASEBUZZ_SALT:}
+      pay-base-url: ${EASEBUZZ_PAY_BASE_URL:}
+      dashboard-base-url: ${EASEBUZZ_DASHBOARD_BASE_URL:}
+      slices-enabled: ${EASEBUZZ_SLICES_ENABLED:false}
+      sub-merchant-enabled: ${EASEBUZZ_SUB_MERCHANT_ENABLED:false}
+      seamless-upi-enabled: ${EASEBUZZ_SEAMLESS_UPI_ENABLED:false}
+      require-owner-onboarding: ${EASEBUZZ_REQUIRE_OWNER_ONBOARDING:false}
+  billing:
+    automation:
+      enabled: ${BILLING_AUTOMATION_ENABLED:true}
+      create-on-booking: ${BILLING_CREATE_ON_BOOKING:true}
+      run-on-startup: ${BILLING_RUN_ON_STARTUP:true}
+      scheduler-enabled: ${BILLING_SCHEDULER_ENABLED:true}
+      auto-settle-on-checkout: ${BILLING_AUTO_SETTLE_ON_CHECKOUT:true}
+      daily-cron: ${BILLING_DAILY_CRON:0 15 0 * * *}
+      reconcile-cron: ${GATEWAY_RECONCILE_CRON:0 */15 * * * *}
+      reminder-cron: ${BILLING_REMINDER_CRON:0 0 9 * * *}
+      overdue-repeat-days: ${OVERDUE_REMINDER_REPEAT_DAYS:7}
+  storage:
+    documents-dir: ${PAYMENT_DOCUMENTS_DIR:./data/stayledger-documents}
+
+logging:
+  level:
+    org.springframework.web.client: WARN
+    org.springframework.http.client: WARN
+    org.apache.hc.client5.http.wire: OFF

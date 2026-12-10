@@ -27,6 +27,9 @@ public class PaymentResponse {
     private String notes;
     private Instant paidAt;
     private Instant createdAt;
+    private UUID gatewayOrderId;
+    private String gatewayProvider;
+    private String settlementStatus;
 
     public static PaymentResponse from(Payment payment) {
         return PaymentResponse.builder()
@@ -43,6 +46,9 @@ public class PaymentResponse {
                 .notes(payment.getNotes())
                 .paidAt(payment.getPaidAt())
                 .createdAt(payment.getCreatedAt())
+                .gatewayOrderId(payment.getGatewayOrderId())
+                .gatewayProvider(payment.getGatewayProvider())
+                .settlementStatus(payment.getSettlementStatus())
                 .build();
     }
 }

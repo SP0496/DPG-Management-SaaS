@@ -15,12 +15,44 @@ export type RentStatus = 'DRAFT' | 'ISSUED' | 'PARTIALLY_PAID' | 'PAID' | 'OVERD
 export type PaymentMethod =
   | 'UPI_INTENT'
   | 'UPI_QR'
+  | 'UPI_GATEWAY'
+  | 'DEBIT_CARD'
+  | 'CREDIT_CARD'
+  | 'NET_BANKING'
   | 'NEFT'
   | 'IMPS'
   | 'CASH'
   | 'UPI_MANUAL'
   | 'BANK_TRANSFER'
   | 'CHEQUE';
+
+export type GatewayPaymentMethod = 'UPI' | 'DEBIT_CARD' | 'CREDIT_CARD' | 'NET_BANKING';
+
+export type GatewayPaymentStatus =
+  | 'CREATED'
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'SUCCESS'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'REFUNDED'
+  | 'PARTIALLY_REFUNDED';
+
+export type GatewaySettlementStatus =
+  | 'PENDING'
+  | 'IN_PROGRESS'
+  | 'SETTLED'
+  | 'FAILED'
+  | 'NOT_APPLICABLE';
+
+export type GatewayKycStatus =
+  | 'NOT_STARTED'
+  | 'PENDING_ONBOARDING'
+  | 'UNDER_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED';
+
+export type RefundStatus = 'INITIATED' | 'PROCESSING' | 'SUCCESS' | 'FAILED';
 
 export type PaymentSubmissionStatus = 'PENDING_VERIFICATION' | 'CONFIRMED' | 'REJECTED';
 
@@ -88,6 +120,13 @@ export interface AuthSessionData {
   user: AuthUser;
 }
 
+export interface OtpRequestData {
+  challengeId: string;
+  phone: string;
+  expiresInSeconds: number;
+  resendCooldownSeconds: number;
+}
+
 export interface OwnerProfile {
   id: string;
   userId: string;
@@ -110,6 +149,12 @@ export interface OwnerProfile {
   merchantOnboardingStatus?: string;
   settlementAccountMasked?: string | null;
   kycVerified?: boolean;
+  gatewayProvider?: string | null;
+  gatewaySubMerchantId?: string | null;
+  gatewaySplitLabel?: string | null;
+  gatewayKycStatus?: GatewayKycStatus;
+  gatewaySlicesEnabled?: boolean;
+  gatewayOnboardingNotes?: string | null;
 }
 
 export interface OwnerDashboardStats {
@@ -274,9 +319,12 @@ export interface PaymentRecordItem {
   amount: number;
   currency: string;
   referenceNumber?: string | null;
-  status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'REFUNDED';
+  status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'REFUNDED' | 'PARTIALLY_REFUNDED';
   notes?: string | null;
   paidAt: string;
+  gatewayOrderId?: string | null;
+  gatewayProvider?: string | null;
+  settlementStatus?: string | null;
 }
 
 export interface ComplaintItem {
@@ -313,7 +361,7 @@ export interface ResidentAssignedRoom {
   propertyName: string;
   propertyAddress: string;
   propertyEmergencyContact?: string | null;
-  propertyAmenities?: string[] | null;
+  propertyAmenities?: string[] | string | null;
   defaultBillingDay?: number;
   gracePeriodDays?: number;
   lateFeeAmount?: number;
@@ -369,9 +417,126 @@ export interface PaymentReceiptData {
   amount: number;
   currency: string;
   referenceNumber?: string | null;
-  status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'REFUNDED';
+  status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'REFUNDED' | 'PARTIALLY_REFUNDED';
   notes?: string | null;
   paidAt: string;
+}
+
+export interface GatewayPaymentSummary {
+  invoiceId: string;
+  invoiceNumber: string;
+  billingMonth: string;
+  dueDate: string;
+  invoiceStatus: RentStatus;
+  residentName: string;
+  residentPhone: string;
+  propertyName: string;
+  floorNumber: number;
+  roomNumber: string;
+  bedCode: string;
+  ownerBusinessName: string;
+  rentAmountPaise: number;
+  additionalChargesPaise: number;
+  penaltyFeePaise: number;
+  totalAmountPaise: number;
+  paidAmountPaise: number;
+  outstandingAmountPaise: number;
+  rentAmount: number;
+  additionalCharges: number;
+  penaltyFee: number;
+  totalAmount: number;
+  paidAmount: number;
+  outstandingAmount: number;
+  currency: string;
+  items: InvoiceLineItem[];
+  provider: string;
+  gatewayConfigured: boolean;
+  slicesMarketplaceEnabled: boolean;
+  ownerSplitConfigured: boolean;
+  seamlessUpiEnabled: boolean;
+  supportedMethods: GatewayPaymentMethod[];
+  paymentReferenceHint: string;
+}
+
+export interface GatewayPaymentOrder {
+  id: string;
+  ownerId: string;
+  propertyId: string;
+  bookingId: string;
+  residentId: string;
+  invoiceId: string;
+  paymentId?: string | null;
+  propertyName: string;
+  roomNumber: string;
+  bedCode: string;
+  residentName: string;
+  residentPhone?: string | null;
+  invoiceNumber: string;
+  billingMonth?: string | null;
+  idempotencyKey: string;
+  merchantTxnId: string;
+  provider: string;
+  providerPaymentId?: string | null;
+  bankRefNum?: string | null;
+  selectedMethod: GatewayPaymentMethod;
+  providerMode?: string | null;
+  upiApp?: string | null;
+  amountPaise: number;
+  amount: number;
+  currency: string;
+  refundedAmountPaise: number;
+  refundedAmount: number;
+  status: GatewayPaymentStatus;
+  settlementStatus: GatewaySettlementStatus;
+  settlementReference?: string | null;
+  settledAt?: string | null;
+  splitLabel?: string | null;
+  subMerchantId?: string | null;
+  receiptNumber?: string | null;
+  failureReason?: string | null;
+  checkoutUrl?: string | null;
+  upiIntentUrl?: string | null;
+  callbackSchemePrefix?: string | null;
+  paidAt?: string | null;
+  expiresAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GatewayRefundItem {
+  id: string;
+  paymentOrderId: string;
+  paymentId?: string | null;
+  ownerId: string;
+  residentId: string;
+  invoiceId: string;
+  merchantRefundId: string;
+  providerRefundId?: string | null;
+  amountPaise: number;
+  amount: number;
+  currency: string;
+  reason?: string | null;
+  status: RefundStatus;
+  refundedAt?: string | null;
+  createdAt: string;
+}
+
+export interface OwnerGatewayStatus {
+  provider: string;
+  environment: string;
+  gatewayConfigured: boolean;
+  slicesMarketplaceEnabled: boolean;
+  subMerchantEnabled: boolean;
+  gatewaySubMerchantId?: string | null;
+  gatewaySplitLabel?: string | null;
+  gatewayKycStatus: GatewayKycStatus;
+  gatewaySlicesEnabled: boolean;
+  gatewayOnboardingNotes?: string | null;
+  bankAccountHolder?: string | null;
+  bankName?: string | null;
+  bankAccountMasked?: string | null;
+  bankIfscCode?: string | null;
+  prerequisites: string[];
 }
 
 export interface FoodMenuDay {

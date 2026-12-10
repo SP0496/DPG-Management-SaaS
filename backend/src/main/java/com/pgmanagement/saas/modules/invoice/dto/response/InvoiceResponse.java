@@ -34,9 +34,18 @@ public class InvoiceResponse {
     private long baseRentPaise;
     private long additionalChargesPaise;
     private long penaltyFeePaise;
+    private long taxAmountPaise;
+    private long discountAmountPaise;
     private long totalAmountPaise;
     private long paidAmountPaise;
     private long balanceDuePaise;
+    private BigDecimal taxAmount;
+    private BigDecimal discountAmount;
+    private boolean prorated;
+    private Integer occupiedDays;
+    private Integer totalMonthDays;
+    private Instant lateFeeAppliedAt;
+    private Instant paidInvoiceIssuedAt;
     @Builder.Default
     private List<InvoiceItemResponse> items = Collections.emptyList();
     private String currency;
@@ -57,6 +66,8 @@ public class InvoiceResponse {
                 : invoice.getBaseRent().movePointRight(2).longValue();
         long addPaise = invoice.getAdditionalChargesPaise();
         long penPaise = invoice.getPenaltyFeePaise();
+        long taxPaise = invoice.getTaxAmountPaise();
+        long discPaise = invoice.getDiscountAmountPaise();
         long totPaise = invoice.getTotalAmountPaise() > 0 || invoice.getTotalAmount() == null
                 ? invoice.getTotalAmountPaise()
                 : invoice.getTotalAmount().movePointRight(2).longValue();
@@ -80,9 +91,18 @@ public class InvoiceResponse {
                 .baseRentPaise(basePaise)
                 .additionalChargesPaise(addPaise)
                 .penaltyFeePaise(penPaise)
+                .taxAmountPaise(taxPaise)
+                .discountAmountPaise(discPaise)
                 .totalAmountPaise(totPaise)
                 .paidAmountPaise(pdPaise)
                 .balanceDuePaise(Math.max(0L, totPaise - pdPaise))
+                .taxAmount(com.pgmanagement.saas.shared.util.MoneyUtils.toRupees(taxPaise))
+                .discountAmount(com.pgmanagement.saas.shared.util.MoneyUtils.toRupees(discPaise))
+                .prorated(invoice.isProrated())
+                .occupiedDays(invoice.getOccupiedDays())
+                .totalMonthDays(invoice.getTotalMonthDays())
+                .lateFeeAppliedAt(invoice.getLateFeeAppliedAt())
+                .paidInvoiceIssuedAt(invoice.getPaidInvoiceIssuedAt())
                 .items(items != null ? items : Collections.emptyList())
                 .currency(invoice.getCurrency())
                 .status(invoice.getStatus())

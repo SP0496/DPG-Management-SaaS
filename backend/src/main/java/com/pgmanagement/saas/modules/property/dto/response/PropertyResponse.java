@@ -26,6 +26,9 @@ public class PropertyResponse {
     private int defaultBillingDay;
     private int gracePeriodDays;
     private BigDecimal lateFeeAmount;
+    private boolean gstEnabled;
+    private int gstRateBps;
+    private boolean autoLateFeeEnabled;
     private String amenities;
     private boolean active;
     private Instant createdAt;
@@ -46,6 +49,9 @@ public class PropertyResponse {
                 .defaultBillingDay(property.getDefaultBillingDay())
                 .gracePeriodDays(property.getGracePeriodDays())
                 .lateFeeAmount(property.getLateFeeAmount())
+                .gstEnabled(property.isGstEnabled())
+                .gstRateBps(property.getGstRateBps())
+                .autoLateFeeEnabled(property.isAutoLateFeeEnabled())
                 .amenities(property.getAmenities())
                 .active(property.isActive())
                 .createdAt(property.getCreatedAt())

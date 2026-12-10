@@ -84,7 +84,7 @@ public class VerifiedPaymentService {
     private final UserRepository userRepository;
     private final NotificationService notificationService;
     private final PaymentService paymentService;
-    private final PdfDocumentService pdfDocumentService;
+    private final PaymentDocumentService paymentDocumentService;
 
     @Transactional(readOnly = true)
     public ResidentCheckoutDetailsResponse getResidentCheckoutDetails(UUID invoiceId, UUID residentId) {
@@ -301,7 +301,6 @@ public class VerifiedPaymentService {
         BigDecimal verifiedRupees = MoneyUtils.toRupees(submission.getAmountPaise());
         RentInvoice updatedInvoice = invoiceService.applyPayment(submission.getInvoiceId(), ownerId, verifiedRupees);
 
-        String receiptNumber = "RCPT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
         Instant now = Instant.now();
 
         Payment recordedPayment = paymentRepository.save(Payment.builder()
@@ -319,6 +318,7 @@ public class VerifiedPaymentService {
                         : submission.getNotes())
                 .paidAt(now)
                 .build());
+        String receiptNumber = "REC-" + recordedPayment.getId().toString().substring(0, 8).toUpperCase(Locale.ROOT);
 
         submission.setStatus(PaymentSubmissionStatus.CONFIRMED);
         PaymentSubmission savedSub = submissionRepository.save(submission);
@@ -353,26 +353,33 @@ public class VerifiedPaymentService {
                         + ", VerificationSource=OWNER_MANUAL_RECONCILIATION")
                 .build());
 
+        paymentDocumentService.tryGenerateDocumentsSafely(recordedPayment.getId(), null, savedSub.getId());
+
         long remainingPaise = Math.max(0L, resolveInvoiceTotalPaise(updatedInvoice) - resolveInvoicePaidPaise(updatedInvoice));
         Property prop = propertyRepository.findById(savedSub.getPropertyId()).orElse(null);
 
-        notificationService.createNotification(
-                savedSub.getResidentId(),
-                ownerId,
-                "Payment Verified & Receipt Ready",
-                "Payment of " + MoneyUtils.formatInrFromPaise(savedSub.getAmountPaise())
-                        + " for " + (prop != null ? prop.getName() : "PG")
-                        + " Floor " + savedSub.getFloorNumber()
-                        + " Room " + savedSub.getRoomNumber()
-                        + " (" + MONTH_LABEL.format(updatedInvoice.getBillingMonth()) + ")"
-                        + " is VERIFIED. UTR: " + savedSub.getUtrReference()
-                        + ". Receipt #" + receiptNumber
-                        + ". Remaining balance: " + MoneyUtils.formatInrFromPaise(remainingPaise) + ".",
-                NotificationType.PAYMENT,
-                savedSub.getInvoiceId(),
-                "PAYMENT_VERIFIED",
-                savedSub.getId()
-        );
+        if (notificationService.getEffectivePreference(savedSub.getResidentId(), Role.RESIDENT).isPaymentAlertsEnabled()) {
+            notificationService.sendDeduplicatedNotification(
+                    "RESIDENT:PAYMENT_SUCCESS:" + recordedPayment.getId(),
+                    savedSub.getResidentId(),
+                    ownerId,
+                    savedSub.getInvoiceId(),
+                    null,
+                    "Payment Verified & Receipt Ready",
+                    "Payment of " + MoneyUtils.formatInrFromPaise(savedSub.getAmountPaise())
+                            + " for " + (prop != null ? prop.getName() : "PG")
+                            + " Floor " + savedSub.getFloorNumber()
+                            + " Room " + savedSub.getRoomNumber()
+                            + " (" + MONTH_LABEL.format(updatedInvoice.getBillingMonth()) + ")"
+                            + " is VERIFIED. UTR: " + savedSub.getUtrReference()
+                            + ". Receipt #" + receiptNumber
+                            + ". Remaining balance: " + MoneyUtils.formatInrFromPaise(remainingPaise) + ".",
+                    NotificationType.PAYMENT,
+                    savedSub.getInvoiceId(),
+                    "PAYMENT_VERIFIED",
+                    savedSub.getId()
+            );
+        }
 
         return mapSubmission(savedSub);
     }
@@ -563,70 +570,19 @@ public class VerifiedPaymentService {
         return entries;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public byte[] generateInvoicePdfBytes(UUID invoiceId, UUID userId, Role role) {
-        RentInvoice invoice = invoiceService.findScopedInvoiceEntity(invoiceId, userId, role);
-        List<InvoiceItemResponse> items = invoiceService.getInvoiceItems(invoice.getId());
-        OwnerProfile ownerProfile = ownerProfileRepository.findByUserId(invoice.getOwnerId()).orElse(null);
-        Property property = propertyRepository.findById(invoice.getPropertyId()).orElse(null);
-        Booking booking = bookingRepository.findById(invoice.getBookingId()).orElse(null);
-        Room room = booking != null ? roomRepository.findById(booking.getRoomId()).orElse(null) : null;
-        Bed bed = booking != null ? bedRepository.findById(booking.getBedId()).orElse(null) : null;
-        User resident = userRepository.findById(invoice.getResidentId()).orElse(null);
-
-        String bankSummary = ownerProfile != null && ownerProfile.getBankAccountNumber() != null
-                ? (safeText(ownerProfile.getBankName(), "Bank") + " A/C " + ownerProfile.getBankAccountNumber()
-                + " IFSC " + safeText(ownerProfile.getBankIfscCode(), "-"))
-                : "Direct UPI / Bank Transfer";
-
-        return pdfDocumentService.generateInvoicePdf(
-                invoice,
-                items,
-                ownerProfile != null ? ownerProfile.getBusinessName() : "PG Management",
-                ownerProfile != null ? ownerProfile.getUpiId() : null,
-                bankSummary,
-                property != null ? property.getName() : "PG Property",
-                room != null ? room.getFloorNumber() : 0,
-                room != null ? room.getRoomNumber() : "-",
-                bed != null ? bed.getBedCode() : "-",
-                resident != null ? resident.getFullName() : "Resident",
-                resident != null ? resident.getPhone() : "-"
-        );
+        return paymentDocumentService.downloadPaidInvoicePdf(invoiceId, userId, role).bytes();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public byte[] generatePaymentReceiptPdfBytes(UUID paymentId, UUID userId, Role role) {
-        PaymentReceiptResponse receipt = paymentService.getPaymentReceipt(paymentId, userId, role);
-        RentInvoice invoice = invoiceRepository.findById(receipt.getInvoiceId()).orElse(null);
-        Booking booking = invoice != null ? bookingRepository.findById(invoice.getBookingId()).orElse(null) : null;
-        Room room = booking != null ? roomRepository.findById(booking.getRoomId()).orElse(null) : null;
-        PaymentConfirmation conf = confirmationRepository.findByPaymentId(paymentId).orElse(null);
-
-        long remainingPaise = invoice != null
-                ? Math.max(0L, resolveInvoiceTotalPaise(invoice) - resolveInvoicePaidPaise(invoice))
-                : 0L;
-
-        return pdfDocumentService.generateReceiptPdf(
-                receipt,
-                room != null ? room.getFloorNumber() : 0,
-                receipt.getBillingMonth() != null ? MONTH_LABEL.format(receipt.getBillingMonth()) : "-",
-                MoneyUtils.toRupees(remainingPaise).toPlainString(),
-                conf != null ? conf.getVerificationSource() : "OWNER_RECORDED_VERIFIED"
-        );
+        return paymentDocumentService.downloadReceiptPdfForPayment(paymentId, userId, role).bytes();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public byte[] generateSubmissionReceiptPdfBytes(UUID submissionId, UUID userId, Role role) {
-        PaymentSubmission submission = findScopedSubmission(submissionId, userId, role);
-        if (submission.getStatus() != PaymentSubmissionStatus.CONFIRMED) {
-            throw new BadRequestException("Official paid receipt is not available until payment verification is CONFIRMED");
-        }
-        PaymentConfirmation conf = confirmationRepository.findBySubmissionId(submission.getId())
-                .orElseThrow(() -> new BadRequestException("Verification confirmation record not found"));
-        if (conf.getPaymentId() == null) {
-            throw new BadRequestException("Linked verified payment record not found");
-        }
-        return generatePaymentReceiptPdfBytes(conf.getPaymentId(), userId, role);
+        return paymentDocumentService.downloadReceiptPdfForSubmission(submissionId, userId, role).bytes();
     }
 
     private PaymentSubmission findScopedSubmission(UUID submissionId, UUID userId, Role role) {

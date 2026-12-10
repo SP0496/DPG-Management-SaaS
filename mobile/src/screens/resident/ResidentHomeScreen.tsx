@@ -185,6 +185,13 @@ export const ResidentHomeScreen: React.FC<{ navigation?: any }> = ({ navigation 
       </View>
 
       <SectionHeader title="Quick Links" />
+      {outstandingAmount > 0 ? (
+        <AppButton
+          label={`Pay Rent (${formatINR(outstandingAmount)})`}
+          onPress={() => navigation?.navigate('MyPayments')}
+          testID="home-pay-rent-button"
+        />
+      ) : null}
       <View style={styles.quickRow}>
         <AppButton
           label="My Room & Property"

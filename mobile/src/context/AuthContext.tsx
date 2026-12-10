@@ -11,15 +11,14 @@ import { ApiClientError, registerApiAuthHooks } from '../api/apiClient';
 import {
   fetchCurrentBackendUser,
   logoutBackendSession,
+  requestBackendOtp,
   updateMyAccountName,
+  verifyBackendOtpWithServer,
   verifyFirebaseTokenWithBackend,
 } from '../api/authApi';
-import {
-  confirmFirebaseOtpAndGetIdToken,
-  PhoneConfirmationHandle,
-  sendFirebasePhoneOtp,
-  signOutFirebaseAuth,
-} from '../services/firebasePhoneAuth';
+import { isBackendOtpAuthEnabled } from '../config/authConfig';
+import { formatIndianPhoneE164, mapBackendOtpError } from '../services/backendOtpAuth';
+import type { PhoneConfirmationHandle } from '../services/firebasePhoneAuth';
 import {
   clearStoredAuthSession,
   loadStoredAuthSession,
@@ -66,6 +65,12 @@ function extractReadableError(error: unknown, fallback: string): string {
   return fallback;
 }
 
+function getFirebasePhoneAuthModule(): typeof import('../services/firebasePhoneAuth') {
+  // Lazy load so backend-OTP startup skips @react-native-firebase/auth evaluation
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('../services/firebasePhoneAuth') as typeof import('../services/firebasePhoneAuth');
+}
+
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isBootstrapping, setIsBootstrapping] = useState<boolean>(true);
@@ -80,11 +85,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const accessTokenRef = useRef<string | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
   const confirmationRef = useRef<PhoneConfirmationHandle | null>(null);
+  const challengeIdRef = useRef<string | null>(null);
 
   const wipeLocalSession = useCallback(async () => {
     accessTokenRef.current = null;
     refreshTokenRef.current = null;
     confirmationRef.current = null;
+    challengeIdRef.current = null;
     setUser(null);
     setPendingPhone(null);
     setPendingFullName(undefined);
@@ -109,7 +116,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         await persistSession(session);
       },
       onUnauthorizedPermanent: async () => {
-        await signOutFirebaseAuth();
+        if (!isBackendOtpAuthEnabled()) {
+          const { signOutFirebaseAuth } = getFirebasePhoneAuthModule();
+          await signOutFirebaseAuth();
+        }
         await wipeLocalSession();
       },
     });
@@ -133,11 +143,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const verifiedUser = await fetchCurrentBackendUser();
         if (active) {
           setUser(verifiedUser);
-          await saveStoredAuthSession({
-            accessToken: accessTokenRef.current ?? stored.accessToken,
-            refreshToken: refreshTokenRef.current ?? stored.refreshToken,
-            user: verifiedUser,
-          });
+          const isUnchangedSession =
+            accessTokenRef.current === stored.accessToken &&
+            refreshTokenRef.current === stored.refreshToken &&
+            stored.user.id === verifiedUser.id &&
+            stored.user.role === verifiedUser.role &&
+            stored.user.fullName === verifiedUser.fullName &&
+            stored.user.phone === verifiedUser.phone &&
+            stored.user.email === verifiedUser.email &&
+            stored.user.active === verifiedUser.active;
+          if (!isUnchangedSession) {
+            await saveStoredAuthSession({
+              accessToken: accessTokenRef.current ?? stored.accessToken,
+              refreshToken: refreshTokenRef.current ?? stored.refreshToken,
+              user: verifiedUser,
+            });
+          }
         }
       } catch {
         if (active) {
@@ -176,7 +197,31 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
       setAuthError(null);
       setIsSubmitting(true);
+
+      if (isBackendOtpAuthEnabled()) {
+        try {
+          const e164 = formatIndianPhoneE164(digits);
+          const res = await requestBackendOtp({
+            phone: e164,
+            fullName: fullName?.trim() ? fullName.trim() : undefined,
+            inviteCode: inviteCode?.trim() ? inviteCode.trim() : undefined,
+          });
+          challengeIdRef.current = res.challengeId;
+          setPendingPhone(digits);
+          setPendingFullName(fullName?.trim() ? fullName.trim() : undefined);
+          setPendingInviteCode(inviteCode?.trim() ? inviteCode.trim() : undefined);
+          setResendCooldown(res.resendCooldownSeconds ?? RESEND_COUNTDOWN_SECONDS);
+          return true;
+        } catch (error) {
+          setAuthError(mapBackendOtpError(error));
+          return false;
+        } finally {
+          setIsSubmitting(false);
+        }
+      }
+
       try {
+        const { sendFirebasePhoneOtp } = getFirebasePhoneAuthModule();
         const confirmation = await sendFirebasePhoneOtp(digits, false);
         confirmationRef.current = confirmation;
         setPendingPhone(digits);
@@ -205,7 +250,28 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     setAuthError(null);
     setIsSubmitting(true);
+
+    if (isBackendOtpAuthEnabled()) {
+      try {
+        const e164 = formatIndianPhoneE164(pendingPhone);
+        const res = await requestBackendOtp({
+          phone: e164,
+          fullName: pendingFullName,
+          inviteCode: pendingInviteCode,
+        });
+        challengeIdRef.current = res.challengeId;
+        setResendCooldown(res.resendCooldownSeconds ?? RESEND_COUNTDOWN_SECONDS);
+        return true;
+      } catch (error) {
+        setAuthError(mapBackendOtpError(error));
+        return false;
+      } finally {
+        setIsSubmitting(false);
+      }
+    }
+
     try {
+      const { sendFirebasePhoneOtp } = getFirebasePhoneAuthModule();
       const confirmation = await sendFirebasePhoneOtp(pendingPhone, true);
       confirmationRef.current = confirmation;
       setResendCooldown(RESEND_COUNTDOWN_SECONDS);
@@ -216,7 +282,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       setIsSubmitting(false);
     }
-  }, [pendingPhone, resendCooldown]);
+  }, [pendingFullName, pendingInviteCode, pendingPhone, resendCooldown]);
 
   const verifyOtp = useCallback(
     async (otp: string): Promise<boolean> => {
@@ -228,7 +294,38 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
       setAuthError(null);
       setIsSubmitting(true);
+
+      if (isBackendOtpAuthEnabled()) {
+        if (!pendingPhone) {
+          setAuthError('OTP session expired. Enter your mobile number again.');
+          setIsSubmitting(false);
+          return false;
+        }
+        try {
+          const e164 = formatIndianPhoneE164(pendingPhone);
+          const session = await verifyBackendOtpWithServer({
+            phone: e164,
+            otp: normalizedOtp,
+            challengeId: challengeIdRef.current ?? undefined,
+            fullName: pendingFullName,
+            inviteCode: pendingInviteCode,
+          });
+          await persistSession(session);
+          challengeIdRef.current = null;
+          setPendingPhone(null);
+          setPendingFullName(undefined);
+          setPendingInviteCode(undefined);
+          return true;
+        } catch (error) {
+          setAuthError(mapBackendOtpError(error));
+          return false;
+        } finally {
+          setIsSubmitting(false);
+        }
+      }
+
       try {
+        const { confirmFirebaseOtpAndGetIdToken } = getFirebasePhoneAuthModule();
         const firebaseIdToken = await confirmFirebaseOtpAndGetIdToken(
           confirmationRef.current,
           normalizedOtp
@@ -253,7 +350,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setIsSubmitting(false);
       }
     },
-    [pendingFullName, pendingInviteCode, persistSession]
+    [pendingFullName, pendingInviteCode, pendingPhone, persistSession]
   );
 
   const updateAccountFullName = useCallback(async (fullName: string): Promise<AuthUser> => {
@@ -273,7 +370,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setIsSubmitting(true);
     try {
       await logoutBackendSession(refreshTokenRef.current);
-      await signOutFirebaseAuth();
+      if (!isBackendOtpAuthEnabled()) {
+        const { signOutFirebaseAuth } = getFirebasePhoneAuthModule();
+        await signOutFirebaseAuth();
+      }
     } finally {
       await wipeLocalSession();
       await clearAllLocalSecurity();

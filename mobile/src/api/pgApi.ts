@@ -1,4 +1,5 @@
 import { apiBlobRequest, apiRequest, apiTextRequest, buildQueryString } from './apiClient';
+import { normalizePropertyAmenities } from '../utils/displayFormatters';
 import {
   AnnouncementItem,
   AnnouncementPriority,
@@ -12,11 +13,16 @@ import {
   ComplaintStatus,
   DepositStatus,
   FoodMenuDay,
+  GatewayPaymentMethod,
+  GatewayPaymentOrder,
+  GatewayPaymentSummary,
+  GatewayRefundItem,
   InvitationStatus,
   InvoiceItem,
   MonthlyGenerationResult,
   NotificationItem,
   OwnerDashboardStats,
+  OwnerGatewayStatus,
   OwnerProfile,
   PagedResponse,
   PaymentMethod,
@@ -301,6 +307,62 @@ export const pgApi = {
     apiBlobRequest(`/payments/${paymentId}/receipt/pdf`),
   downloadSubmissionReceiptPdf: (submissionId: string) =>
     apiBlobRequest(`/payments/submissions/${submissionId}/receipt/pdf`),
+  downloadGatewayOrderReceiptPdf: (orderId: string) =>
+    apiBlobRequest(`/payments/gateway/orders/${orderId}/receipt/pdf`),
+
+  // Easebuzz Gateway Checkout, Verification, Refunds & Slices Reconciliation
+  getGatewayPaymentSummary: (invoiceId: string) =>
+    apiRequest<GatewayPaymentSummary>(`/payments/gateway/resident/summary/${invoiceId}`),
+  createGatewayOrder: (payload: {
+    invoiceId: string;
+    paymentMethod: GatewayPaymentMethod;
+    upiApp?: string;
+    idempotencyKey: string;
+  }) =>
+    apiRequest<GatewayPaymentOrder>('/payments/gateway/orders', {
+      method: 'POST',
+      body: payload,
+    }),
+  notifyGatewayOrderReturn: (
+    orderId: string,
+    payload: { outcomeHint: 'RETURNED' | 'CANCELLED' | 'FAILED'; reason?: string }
+  ) =>
+    apiRequest<GatewayPaymentOrder>(`/payments/gateway/orders/${orderId}/return`, {
+      method: 'POST',
+      body: payload,
+    }),
+  listGatewayOrders: () => apiRequest<GatewayPaymentOrder[]>('/payments/gateway/orders'),
+  getGatewayOrder: (orderId: string, sync = true) =>
+    apiRequest<GatewayPaymentOrder>(`/payments/gateway/orders/${orderId}?sync=${sync ? 'true' : 'false'}`),
+  syncGatewayOrder: (orderId: string) =>
+    apiRequest<GatewayPaymentOrder>(`/payments/gateway/orders/${orderId}/sync`, {
+      method: 'POST',
+    }),
+  getGatewayOrderReceipt: (orderId: string) =>
+    apiRequest<PaymentReceiptData>(`/payments/gateway/orders/${orderId}/receipt`),
+  initiateGatewayRefund: (orderId: string, payload: { amount?: number; reason: string }) =>
+    apiRequest<GatewayRefundItem>(`/payments/gateway/orders/${orderId}/refund`, {
+      method: 'POST',
+      body: payload,
+    }),
+  listGatewayRefunds: (orderId: string) =>
+    apiRequest<GatewayRefundItem[]>(`/payments/gateway/orders/${orderId}/refunds`),
+  reconcileGatewayOrders: () =>
+    apiRequest<GatewayPaymentOrder[]>('/payments/gateway/reconcile', {
+      method: 'POST',
+    }),
+  getOwnerGatewayStatus: () => apiRequest<OwnerGatewayStatus>('/owners/me/gateway-status'),
+  updateOwnerGatewayConfig: (payload: {
+    gatewaySubMerchantId?: string;
+    gatewaySplitLabel?: string;
+    gatewayKycStatus?: string;
+    gatewaySlicesEnabled?: boolean;
+    gatewayOnboardingNotes?: string;
+  }) =>
+    apiRequest<OwnerGatewayStatus>('/owners/me/gateway-config', {
+      method: 'PUT',
+      body: payload,
+    }),
 
   // Verified Direct Rent Payments & Owner Reconciliation
   getResidentCheckoutDetails: (invoiceId: string) =>
@@ -394,7 +456,13 @@ export const pgApi = {
   }) => apiRequest<FoodMenuDay>('/food-menu', { method: 'PUT', body: payload }),
 
   // Resident Self Endpoints
-  getResidentDashboard: () => apiRequest<ResidentDashboardData>('/residents/me/dashboard'),
+  getResidentDashboard: async () => {
+    const dashboard = await apiRequest<ResidentDashboardData>('/residents/me/dashboard');
+    return {
+      ...dashboard,
+      assignedRoom: normalizeAssignedRoom(dashboard.assignedRoom),
+    };
+  },
   getResidentProfile: () => apiRequest<ResidentItem>('/residents/me'),
   updateResidentProfile: (payload: {
     emergencyContactName?: string;
@@ -404,10 +472,23 @@ export const pgApi = {
     idProofLast4?: string;
     occupation?: string;
   }) => apiRequest<ResidentItem>('/residents/me', { method: 'PUT', body: payload }),
-  getResidentAssignedRoom: () => apiRequest<ResidentAssignedRoom | null>('/residents/me/room'),
+  getResidentAssignedRoom: async () =>
+    normalizeAssignedRoom(await apiRequest<ResidentAssignedRoom | null>('/residents/me/room')),
   acceptResidentInvitation: (inviteCode: string) =>
     apiRequest<ResidentInvitationItem>('/residents/me/invitations/accept', {
       method: 'POST',
       body: { inviteCode },
     }),
 };
+
+function normalizeAssignedRoom(
+  room: ResidentAssignedRoom | null | undefined
+): ResidentAssignedRoom | null {
+  if (!room) {
+    return null;
+  }
+  return {
+    ...room,
+    propertyAmenities: normalizePropertyAmenities(room.propertyAmenities),
+  };
+}

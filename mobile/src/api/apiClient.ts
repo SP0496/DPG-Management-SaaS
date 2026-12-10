@@ -21,6 +21,8 @@ interface TokenStoreHooks {
 }
 
 const DEFAULT_API_BASE_URL = 'http://10.0.2.2:8080/api/v1';
+export const DEFAULT_REQUEST_TIMEOUT_MS = 8000;
+export const STARTUP_AUTH_TIMEOUT_MS = 5000;
 
 export function resolveApiBaseUrl(): string {
   const fromEnv =
@@ -39,7 +41,57 @@ export function registerApiAuthHooks(hooks: TokenStoreHooks | null): void {
   tokenHooks = hooks;
 }
 
-async function performTokenRefresh(): Promise<string | null> {
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+      reject(
+        new ApiClientError(
+          0,
+          'Request timed out while reaching the PG management server. Please try again.'
+        )
+      );
+    }, Math.max(1, timeoutMs));
+  });
+
+  try {
+    return await Promise.race([
+      fetch(url, {
+        ...init,
+        signal: controller.signal,
+      }),
+      timeoutPromise,
+    ]);
+  } catch (error) {
+    if (error instanceof ApiClientError) {
+      throw error;
+    }
+    if (timedOut || (error instanceof Error && error.name === 'AbortError')) {
+      throw new ApiClientError(
+        0,
+        'Request timed out while reaching the PG management server. Please try again.'
+      );
+    }
+    throw new ApiClientError(0, 'Unable to reach PG management server. Verify your connection.');
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+async function performTokenRefresh(
+  timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS
+): Promise<string | null> {
   if (!tokenHooks) return null;
   const refreshToken = tokenHooks.getRefreshToken();
   if (!refreshToken) return null;
@@ -47,11 +99,15 @@ async function performTokenRefresh(): Promise<string | null> {
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
       try {
-        const res = await fetch(`${resolveApiBaseUrl()}/auth/refresh`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        });
+        const res = await fetchWithTimeout(
+          `${resolveApiBaseUrl()}/auth/refresh`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ refreshToken }),
+          },
+          timeoutMs
+        );
         if (!res.ok) {
           await tokenHooks?.onUnauthorizedPermanent();
           return null;
@@ -78,10 +134,17 @@ interface RequestOptions {
   body?: unknown;
   skipAuth?: boolean;
   retryOnUnauthorized?: boolean;
+  timeoutMs?: number;
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, skipAuth = false, retryOnUnauthorized = true } = options;
+  const {
+    method = 'GET',
+    body,
+    skipAuth = false,
+    retryOnUnauthorized = true,
+    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  } = options;
   const url = `${resolveApiBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
 
   const headers: Record<string, string> = {
@@ -97,21 +160,26 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     }
   }
 
-  let response: Response;
-  try {
-    response = await fetch(url, {
+  const response = await fetchWithTimeout(
+    url,
+    {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new ApiClientError(0, 'Unable to reach PG management server. Verify your connection.');
-  }
+    },
+    timeoutMs
+  );
 
   if (response.status === 401 && !skipAuth && retryOnUnauthorized) {
-    const refreshedAccess = await performTokenRefresh();
+    const refreshedAccess = await performTokenRefresh(timeoutMs);
     if (refreshedAccess) {
-      return apiRequest<T>(path, { method, body, skipAuth: false, retryOnUnauthorized: false });
+      return apiRequest<T>(path, {
+        method,
+        body,
+        skipAuth: false,
+        retryOnUnauthorized: false,
+        timeoutMs,
+      });
     }
   }
 
@@ -146,9 +214,13 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
 export async function apiTextRequest(
   path: string,
-  options: { retryOnUnauthorized?: boolean; accept?: string } = {}
+  options: { retryOnUnauthorized?: boolean; accept?: string; timeoutMs?: number } = {}
 ): Promise<string> {
-  const { retryOnUnauthorized = true, accept = 'text/html' } = options;
+  const {
+    retryOnUnauthorized = true,
+    accept = 'text/html',
+    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  } = options;
   const url = `${resolveApiBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
   const headers: Record<string, string> = { Accept: accept };
   const accessToken = tokenHooks?.getAccessToken();
@@ -156,17 +228,12 @@ export async function apiTextRequest(
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
-  let response: Response;
-  try {
-    response = await fetch(url, { method: 'GET', headers });
-  } catch {
-    throw new ApiClientError(0, 'Unable to reach PG management server. Verify your connection.');
-  }
+  const response = await fetchWithTimeout(url, { method: 'GET', headers }, timeoutMs);
 
   if (response.status === 401 && retryOnUnauthorized) {
-    const refreshedAccess = await performTokenRefresh();
+    const refreshedAccess = await performTokenRefresh(timeoutMs);
     if (refreshedAccess) {
-      return apiTextRequest(path, { retryOnUnauthorized: false, accept });
+      return apiTextRequest(path, { retryOnUnauthorized: false, accept, timeoutMs });
     }
   }
 
@@ -189,9 +256,13 @@ export async function apiTextRequest(
 
 export async function apiBlobRequest(
   path: string,
-  options: { retryOnUnauthorized?: boolean; accept?: string } = {}
+  options: { retryOnUnauthorized?: boolean; accept?: string; timeoutMs?: number } = {}
 ): Promise<{ arrayBuffer: ArrayBuffer; contentType: string; filename: string }> {
-  const { retryOnUnauthorized = true, accept = 'application/pdf' } = options;
+  const {
+    retryOnUnauthorized = true,
+    accept = 'application/pdf',
+    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  } = options;
   const url = `${resolveApiBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
   const headers: Record<string, string> = { Accept: accept };
   const accessToken = tokenHooks?.getAccessToken();
@@ -199,17 +270,12 @@ export async function apiBlobRequest(
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
-  let response: Response;
-  try {
-    response = await fetch(url, { method: 'GET', headers });
-  } catch {
-    throw new ApiClientError(0, 'Unable to reach PG management server. Verify your connection.');
-  }
+  const response = await fetchWithTimeout(url, { method: 'GET', headers }, timeoutMs);
 
   if (response.status === 401 && retryOnUnauthorized) {
-    const refreshedAccess = await performTokenRefresh();
+    const refreshedAccess = await performTokenRefresh(timeoutMs);
     if (refreshedAccess) {
-      return apiBlobRequest(path, { retryOnUnauthorized: false, accept });
+      return apiBlobRequest(path, { retryOnUnauthorized: false, accept, timeoutMs });
     }
   }
 

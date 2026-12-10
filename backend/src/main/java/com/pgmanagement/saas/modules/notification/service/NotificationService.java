@@ -1,15 +1,23 @@
 package com.pgmanagement.saas.modules.notification.service;
 
 import com.pgmanagement.saas.modules.notification.dto.request.RegisterDeviceTokenRequest;
+import com.pgmanagement.saas.modules.notification.dto.request.UpdateNotificationPreferenceRequest;
+import com.pgmanagement.saas.modules.notification.dto.response.NotificationPreferenceResponse;
 import com.pgmanagement.saas.modules.notification.dto.response.NotificationResponse;
 import com.pgmanagement.saas.modules.notification.entity.DevicePlatform;
 import com.pgmanagement.saas.modules.notification.entity.DeviceToken;
 import com.pgmanagement.saas.modules.notification.entity.Notification;
+import com.pgmanagement.saas.modules.notification.entity.NotificationDispatchLog;
+import com.pgmanagement.saas.modules.notification.entity.NotificationPreference;
 import com.pgmanagement.saas.modules.notification.entity.NotificationType;
 import com.pgmanagement.saas.modules.notification.repository.DeviceTokenRepository;
+import com.pgmanagement.saas.modules.notification.repository.NotificationDispatchLogRepository;
+import com.pgmanagement.saas.modules.notification.repository.NotificationPreferenceRepository;
 import com.pgmanagement.saas.modules.notification.repository.NotificationRepository;
+import com.pgmanagement.saas.modules.users.entity.Role;
 import com.pgmanagement.saas.shared.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,8 +32,102 @@ import java.util.UUID;
 public class NotificationService {
 
     private final NotificationRepository notificationRepository;
+    private final NotificationDispatchLogRepository dispatchLogRepository;
+    private final NotificationPreferenceRepository preferenceRepository;
     private final DeviceTokenRepository deviceTokenRepository;
     private final FcmPushSender fcmPushSender;
+
+    @Transactional
+    public boolean sendDeduplicatedNotification(
+            String dedupeKey,
+            UUID recipientId,
+            UUID ownerId,
+            UUID invoiceId,
+            UUID paymentOrderId,
+            String title,
+            String body,
+            NotificationType type,
+            UUID referenceId,
+            String targetType,
+            UUID submissionOrOrderId) {
+        if (dedupeKey == null || dedupeKey.isBlank() || recipientId == null) {
+            return false;
+        }
+        String normalizedKey = dedupeKey.trim();
+        if (dispatchLogRepository.existsByDedupeKey(normalizedKey)) {
+            return false;
+        }
+        try {
+            dispatchLogRepository.saveAndFlush(NotificationDispatchLog.builder()
+                    .dedupeKey(normalizedKey)
+                    .recipientId(recipientId)
+                    .ownerId(ownerId)
+                    .invoiceId(invoiceId)
+                    .paymentOrderId(paymentOrderId)
+                    .notificationType(type)
+                    .sentAt(Instant.now())
+                    .build());
+        } catch (DataIntegrityViolationException dup) {
+            return false;
+        }
+        createNotification(recipientId, ownerId, title, body, type, referenceId, targetType, submissionOrOrderId);
+        return true;
+    }
+
+    @Transactional(readOnly = true)
+    public NotificationPreference getEffectivePreference(UUID userId, Role role) {
+        return preferenceRepository.findByUserId(userId)
+                .orElseGet(() -> NotificationPreference.builder()
+                        .userId(userId)
+                        .dueRemindersEnabled(true)
+                        .overdueRemindersEnabled(true)
+                        .paymentAlertsEnabled(role != Role.OWNER)
+                        .ownerExceptionAlertsEnabled(role == Role.OWNER)
+                        .overdueRepeatDays(7)
+                        .build());
+    }
+
+    @Transactional(readOnly = true)
+    public NotificationPreferenceResponse getMyPreferences(UUID userId, Role role) {
+        return NotificationPreferenceResponse.from(getEffectivePreference(userId, role));
+    }
+
+    @Transactional
+    public NotificationPreferenceResponse updateMyPreferences(
+            UUID userId, Role role, UpdateNotificationPreferenceRequest request) {
+        NotificationPreference pref = preferenceRepository.findByUserId(userId)
+                .orElseGet(() -> NotificationPreference.builder()
+                        .userId(userId)
+                        .dueRemindersEnabled(true)
+                        .overdueRemindersEnabled(true)
+                        .paymentAlertsEnabled(role != Role.OWNER)
+                        .ownerExceptionAlertsEnabled(role == Role.OWNER)
+                        .overdueRepeatDays(7)
+                        .build());
+        if (request.getDueRemindersEnabled() != null) {
+            pref.setDueRemindersEnabled(request.getDueRemindersEnabled());
+        }
+        if (request.getOverdueRemindersEnabled() != null) {
+            pref.setOverdueRemindersEnabled(request.getOverdueRemindersEnabled());
+        }
+        if (request.getPaymentAlertsEnabled() != null) {
+            pref.setPaymentAlertsEnabled(request.getPaymentAlertsEnabled());
+        }
+        if (request.getOwnerExceptionAlertsEnabled() != null) {
+            pref.setOwnerExceptionAlertsEnabled(request.getOwnerExceptionAlertsEnabled());
+        }
+        if (request.getOverdueRepeatDays() != null) {
+            pref.setOverdueRepeatDays(request.getOverdueRepeatDays());
+        }
+        return NotificationPreferenceResponse.from(preferenceRepository.save(pref));
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isOwnerRoutinePaymentAlertEnabled(UUID ownerId) {
+        return preferenceRepository.findByUserId(ownerId)
+                .map(NotificationPreference::isPaymentAlertsEnabled)
+                .orElse(false);
+    }
 
     @Transactional
     public void createNotification(

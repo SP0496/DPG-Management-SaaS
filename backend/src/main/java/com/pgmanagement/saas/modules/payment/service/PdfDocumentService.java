@@ -8,213 +8,292 @@ import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Generates standard PDF 1.4 documents for rent invoices and verified payment receipts
- * without external binary dependencies.
+ * Generates multi-page standard PDF 1.4 documents for StayLedger verified paid rent invoices
+ * and official payment receipts using authoritative database records without external binaries.
  */
 @Service
 public class PdfDocumentService {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd MMM yyyy");
+    private static final DateTimeFormatter MONTH_FMT = DateTimeFormatter.ofPattern("MMM yyyy");
     private static final DateTimeFormatter INSTANT_FMT =
-            DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a z").withZone(ZoneId.of("Asia/Kolkata"));
+            DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a 'IST'").withZone(ZoneId.of("Asia/Kolkata"));
 
-    public byte[] generateInvoicePdf(
-            RentInvoice invoice,
-            List<InvoiceItemResponse> items,
-            String ownerBusinessName,
-            String ownerUpiId,
-            String bankDetailsSummary,
-            String propertyName,
-            int floorNumber,
-            String roomNumber,
-            String bedCode,
-            String residentName,
-            String residentPhone) {
-
+    public byte[] generatePaidInvoicePdf(PaidInvoicePdfModel model) {
+        RentInvoice invoice = model.invoice();
         List<PdfLine> lines = new ArrayList<>();
-        lines.add(PdfLine.heading(safe(ownerBusinessName, "PG Management") + " - RENT INVOICE"));
-        lines.add(PdfLine.sub("Invoice #: " + invoice.getInvoiceNumber()
-                + "  |  Month: " + invoice.getBillingMonth().format(DateTimeFormatter.ofPattern("MMM yyyy"))
-                + "  |  Due: " + invoice.getDueDate().format(DATE_FMT)
-                + "  |  Status: " + invoice.getStatus().name()));
+        lines.add(PdfLine.heading("STAYLEDGER - VERIFIED RENT INVOICE", "STATUS: PAID"));
+        lines.add(PdfLine.sub("Invoice Number: " + invoice.getInvoiceNumber()
+                + "   |   Invoice Date: " + (model.invoiceIssuedAt() != null
+                        ? INSTANT_FMT.format(model.invoiceIssuedAt())
+                        : (invoice.getPaidAt() != null ? INSTANT_FMT.format(invoice.getPaidAt()) : "-"))
+                + "   |   Payment Status: PAID"));
+        lines.add(PdfLine.blank());
+
+        lines.add(PdfLine.section("OWNER & PROPERTY DETAILS"));
+        lines.add(PdfLine.text("Business / Owner: " + safe(model.ownerBusinessName(), "PG Management")));
+        if (hasText(model.ownerAddress())) {
+            lines.add(PdfLine.text("Owner Address: " + model.ownerAddress().trim()));
+        }
+        if (hasText(model.ownerContact())) {
+            lines.add(PdfLine.text("Owner Contact: " + model.ownerContact().trim()));
+        }
+        if (hasText(model.ownerGstin())) {
+            lines.add(PdfLine.text("GSTIN: " + model.ownerGstin().trim()));
+        }
+        lines.add(PdfLine.text("PG Property: " + safe(model.propertyName(), "-")));
+        if (hasText(model.propertyAddress())) {
+            lines.add(PdfLine.text("Property Address: " + model.propertyAddress().trim()));
+        }
         lines.add(PdfLine.blank());
 
         lines.add(PdfLine.section("RESIDENT & ACCOMMODATION"));
-        lines.add(PdfLine.text("Resident: " + safe(residentName, "-") + " (" + safe(residentPhone, "-") + ")"));
-        lines.add(PdfLine.text("Property: " + safe(propertyName, "-")
-                + "  |  Floor: " + floorNumber
-                + "  |  Room: " + safe(roomNumber, "-")
-                + "  |  Bed: " + safe(bedCode, "-")));
-        lines.add(PdfLine.text("Billing Period: "
-                + (invoice.getBillingPeriodStart() != null ? invoice.getBillingPeriodStart().format(DATE_FMT) : invoice.getBillingMonth().format(DATE_FMT))
-                + " to "
-                + (invoice.getBillingPeriodEnd() != null ? invoice.getBillingPeriodEnd().format(DATE_FMT)
-                : invoice.getBillingMonth().withDayOfMonth(invoice.getBillingMonth().lengthOfMonth()).format(DATE_FMT))));
+        lines.add(PdfLine.text("Resident: " + safe(model.residentName(), "-")
+                + " (" + safe(model.residentPhone(), "-") + ")"));
+        lines.add(PdfLine.text("Floor: " + model.floorNumber()
+                + "   |   Room: " + safe(model.roomNumber(), "-")
+                + "   |   Bed: " + safe(model.bedCode(), "-")));
+        String periodStart = invoice.getBillingPeriodStart() != null
+                ? invoice.getBillingPeriodStart().format(DATE_FMT)
+                : invoice.getBillingMonth().format(DATE_FMT);
+        String periodEnd = invoice.getBillingPeriodEnd() != null
+                ? invoice.getBillingPeriodEnd().format(DATE_FMT)
+                : invoice.getBillingMonth().withDayOfMonth(invoice.getBillingMonth().lengthOfMonth()).format(DATE_FMT);
+        String periodText = "Billing Period: " + periodStart + " to " + periodEnd
+                + " (" + invoice.getBillingMonth().format(MONTH_FMT) + ")";
+        if (invoice.isProrated() && invoice.getOccupiedDays() != null && invoice.getTotalMonthDays() != null) {
+            periodText += " [Prorated " + invoice.getOccupiedDays() + "/" + invoice.getTotalMonthDays() + " days]";
+        }
+        lines.add(PdfLine.text(periodText));
+        lines.add(PdfLine.text("Original Due Date: " + invoice.getDueDate().format(DATE_FMT)));
         lines.add(PdfLine.blank());
 
-        lines.add(PdfLine.section("CHARGES BREAKDOWN"));
-        if (items != null && !items.isEmpty()) {
-            for (InvoiceItemResponse item : items) {
-                lines.add(PdfLine.text("[" + item.getItemType().name() + "] " + item.getDescription()
-                        + " : " + MoneyUtils.formatInrFromPaise(item.getAmountPaise())));
+        lines.add(PdfLine.section("RENT & CHARGES BREAKDOWN"));
+        if (model.items() != null && !model.items().isEmpty()) {
+            for (InvoiceItemResponse item : model.items()) {
+                lines.add(PdfLine.pair("[" + item.getItemType().name() + "] " + item.getDescription(),
+                        MoneyUtils.formatInrFromPaise(item.getAmountPaise())));
             }
         } else {
-            lines.add(PdfLine.text("[BASE_RENT] Fixed Monthly Rent : INR " + invoice.getBaseRent().toPlainString()));
-            if (invoice.getUtilityCharges().signum() > 0) {
-                lines.add(PdfLine.text("[ADDITIONAL_CHARGE] Utility Charges : INR " + invoice.getUtilityCharges().toPlainString()));
+            long basePaise = resolveBasePaise(invoice);
+            lines.add(PdfLine.pair("[BASE_RENT] Monthly Rent", MoneyUtils.formatInrFromPaise(basePaise)));
+            if (invoice.getAdditionalChargesPaise() > 0) {
+                lines.add(PdfLine.pair("[ADDITIONAL_CHARGE] Utility / Additional Charges",
+                        MoneyUtils.formatInrFromPaise(invoice.getAdditionalChargesPaise())));
             }
-            if (invoice.getPenaltyFee().signum() > 0) {
-                lines.add(PdfLine.text("[PENALTY] Late Fee : INR " + invoice.getPenaltyFee().toPlainString()));
+            if (invoice.getPenaltyFeePaise() > 0) {
+                lines.add(PdfLine.pair("[PENALTY] Late Fee",
+                        MoneyUtils.formatInrFromPaise(invoice.getPenaltyFeePaise())));
+            }
+            if (invoice.getDiscountAmountPaise() > 0) {
+                lines.add(PdfLine.pair("[DISCOUNT] Applied Discount",
+                        "-" + MoneyUtils.formatInrFromPaise(invoice.getDiscountAmountPaise())));
+            }
+            if (invoice.getTaxAmountPaise() > 0) {
+                lines.add(PdfLine.pair("[TAX] Applicable GST",
+                        MoneyUtils.formatInrFromPaise(invoice.getTaxAmountPaise())));
             }
         }
-
-        long totalPaise = invoice.getTotalAmountPaise() > 0
-                ? invoice.getTotalAmountPaise()
-                : MoneyUtils.toPaise(invoice.getTotalAmount());
-        long paidPaise = invoice.getPaidAmountPaise() > 0
-                ? invoice.getPaidAmountPaise()
-                : MoneyUtils.toPaise(invoice.getPaidAmount());
-        long balancePaise = Math.max(0L, totalPaise - paidPaise);
-
-        lines.add(PdfLine.blank());
-        lines.add(PdfLine.section("SUMMARY"));
-        lines.add(PdfLine.sub("Total Billed: " + MoneyUtils.formatInrFromPaise(totalPaise)));
-        lines.add(PdfLine.text("Verified Paid: " + MoneyUtils.formatInrFromPaise(paidPaise)));
-        lines.add(PdfLine.sub("Outstanding Balance Due: " + MoneyUtils.formatInrFromPaise(balancePaise)));
+        if (invoice.getTaxAmountPaise() > 0 && hasText(model.ownerGstin())) {
+            long halfTax = invoice.getTaxAmountPaise() / 2;
+            long remTax = invoice.getTaxAmountPaise() - halfTax;
+            lines.add(PdfLine.text("Tax Split (GSTIN " + model.ownerGstin().trim() + "): CGST "
+                    + MoneyUtils.formatInrFromPaise(halfTax) + " + SGST " + MoneyUtils.formatInrFromPaise(remTax)));
+        }
         lines.add(PdfLine.blank());
 
-        lines.add(PdfLine.section("DIRECT PAYMENT INSTRUCTIONS (NO PAYMENT GATEWAY)"));
-        if (ownerUpiId != null && !ownerUpiId.isBlank()) {
-            lines.add(PdfLine.text("Pay Direct via UPI ID: " + ownerUpiId.trim()));
-        }
-        if (bankDetailsSummary != null && !bankDetailsSummary.isBlank()) {
-            lines.add(PdfLine.text("NEFT / IMPS Bank Transfer: " + bankDetailsSummary));
-        }
-        if (invoice.getNotes() != null && !invoice.getNotes().isBlank()) {
-            lines.add(PdfLine.text("Notes: " + invoice.getNotes()));
-        }
+        long totalPaise = resolveTotalPaise(invoice);
+        long paidPaise = resolvePaidPaise(invoice);
+        lines.add(PdfLine.section("VERIFIED PAYMENT CONFIRMATION"));
+        lines.add(PdfLine.pair("Total Invoice Amount", MoneyUtils.formatInrFromPaise(totalPaise)));
+        lines.add(PdfLine.pair("Total Amount Paid", MoneyUtils.formatInrFromPaise(paidPaise)));
+        lines.add(PdfLine.pair("Payment Status", "PAID"));
+        lines.add(PdfLine.pair("Payment Date & Time",
+                model.paymentPaidAt() != null ? INSTANT_FMT.format(model.paymentPaidAt()) : "-"));
+        lines.add(PdfLine.pair("Payment Method", safe(model.paymentMethodLabel(), "-")));
+        lines.add(PdfLine.pair("Transaction / Reference ID", safe(model.transactionReference(), "-")));
+        lines.add(PdfLine.pair("Linked Receipt Number", safe(model.receiptNumber(), "-")));
+        lines.add(PdfLine.blank());
+        lines.add(PdfLine.text("Generated automatically by StayLedger after verified backend payment confirmation."));
 
-        return renderSimplePdf(lines);
+        return renderMultiPagePdf(lines);
     }
 
     public byte[] generateReceiptPdf(
             PaymentReceiptResponse receipt,
             int floorNumber,
             String billingMonthLabel,
+            String billingPeriodLabel,
             String remainingBalanceInr,
-            String verificationSource) {
+            String verificationSource,
+            String ownerGstin) {
 
         List<PdfLine> lines = new ArrayList<>();
-        lines.add(PdfLine.heading(safe(receipt.getOwnerBusinessName(), "PG Management") + " - OFFICIAL RENT RECEIPT"));
-        lines.add(PdfLine.sub("Receipt #: " + receipt.getReceiptNumber()
-                + "  |  Verified Status: CONFIRMED (" + safe(verificationSource, "OWNER_CONFIRMED") + ")"));
+        lines.add(PdfLine.heading("STAYLEDGER - OFFICIAL PAYMENT RECEIPT", "STATUS: SUCCESSFUL"));
+        lines.add(PdfLine.sub("Receipt Number: " + safe(receipt.getReceiptNumber(), "-")
+                + "   |   Payment Status: SUCCESSFUL"
+                + "   |   Verified By: " + safe(verificationSource, "BACKEND_VERIFIED")));
         lines.add(PdfLine.blank());
 
-        lines.add(PdfLine.section("VERIFIED PAYMENT DETAILS"));
-        lines.add(PdfLine.sub("Total Amount Paid: " + receipt.getCurrency() + " " + receipt.getAmount().toPlainString()));
-        lines.add(PdfLine.text("Remaining Invoice Balance: INR " + safe(remainingBalanceInr, "0.00")));
-        lines.add(PdfLine.text("Payment Method: " + receipt.getPaymentMethod().name()));
-        lines.add(PdfLine.text("UTR / Transaction Reference: " + safe(receipt.getReferenceNumber(), "-")));
-        lines.add(PdfLine.text("Payment Timestamp: "
-                + (receipt.getPaidAt() != null ? INSTANT_FMT.format(receipt.getPaidAt()) : "-")));
+        lines.add(PdfLine.section("PAYMENT DETAILS"));
+        lines.add(PdfLine.pair("Amount Received", safe(receipt.getCurrency(), "INR") + " "
+                + (receipt.getAmount() != null ? receipt.getAmount().toPlainString() : "0.00")));
+        lines.add(PdfLine.pair("Payment Status", "SUCCESSFUL"));
+        lines.add(PdfLine.pair("Payment Date & Time",
+                receipt.getPaidAt() != null ? INSTANT_FMT.format(receipt.getPaidAt()) : "-"));
+        lines.add(PdfLine.pair("Payment Method", receipt.getPaymentMethod() != null ? receipt.getPaymentMethod().name() : "-"));
+        lines.add(PdfLine.pair("Transaction / Reference ID", safe(receipt.getReferenceNumber(), "-")));
+        lines.add(PdfLine.pair("Remaining Invoice Balance", "INR " + safe(remainingBalanceInr, "0.00")));
         lines.add(PdfLine.blank());
 
-        lines.add(PdfLine.section("RESIDENT & PROPERTY DETAILS"));
-        lines.add(PdfLine.text("Resident: " + safe(receipt.getResidentName(), "-") + " (" + safe(receipt.getResidentPhone(), "-") + ")"));
+        lines.add(PdfLine.section("RESIDENT, OWNER & ACCOMMODATION"));
+        lines.add(PdfLine.text("Resident: " + safe(receipt.getResidentName(), "-")
+                + " (" + safe(receipt.getResidentPhone(), "-") + ")"));
+        lines.add(PdfLine.text("PG Business / Owner: " + safe(receipt.getOwnerBusinessName(), "PG Management")
+                + (hasText(ownerGstin) ? "   |   GSTIN: " + ownerGstin.trim() : "")));
         lines.add(PdfLine.text("Property: " + safe(receipt.getPropertyName(), "-")));
+        if (hasText(receipt.getPropertyAddress())) {
+            lines.add(PdfLine.text("Address: " + receipt.getPropertyAddress()));
+        }
         lines.add(PdfLine.text("Floor: " + floorNumber
-                + "  |  Room: " + safe(receipt.getRoomNumber(), "-")
-                + "  |  Bed: " + safe(receipt.getBedNumber(), "-")));
-        lines.add(PdfLine.text("Invoice #: " + safe(receipt.getInvoiceNumber(), "-")
-                + "  |  Billing Month: " + safe(billingMonthLabel, "-")));
-        if (receipt.getNotes() != null && !receipt.getNotes().isBlank()) {
+                + "   |   Room: " + safe(receipt.getRoomNumber(), "-")
+                + "   |   Bed: " + safe(receipt.getBedNumber(), "-")));
+        lines.add(PdfLine.text("Invoice Reference: " + safe(receipt.getInvoiceNumber(), "-")
+                + "   |   Billing Period: " + safe(billingPeriodLabel, safe(billingMonthLabel, "-"))));
+        if (hasText(receipt.getNotes())) {
             lines.add(PdfLine.text("Remarks: " + receipt.getNotes()));
         }
         lines.add(PdfLine.blank());
-        lines.add(PdfLine.text("Generated after verified reconciliation against PG owner bank account / statement."));
+        lines.add(PdfLine.text("Official StayLedger payment receipt issued strictly after backend payment verification."));
 
-        return renderSimplePdf(lines);
+        return renderMultiPagePdf(lines);
     }
 
-    private byte[] renderSimplePdf(List<PdfLine> lines) {
-        StringBuilder stream = new StringBuilder();
-        // Top header accent bar (#142B4A Midnight Navy)
-        stream.append("0.078 0.169 0.290 rg 36 756 523 50 re f\n");
-        // Tangerine underline (#FF8C42)
-        stream.append("1.000 0.549 0.259 rg 36 752 523 4 re f\n");
-
-        int y = 782;
-        boolean headerDrawn = false;
-        for (PdfLine line : lines) {
-            if (line.text.isEmpty()) {
-                y -= 10;
+    private byte[] renderMultiPagePdf(List<PdfLine> rawLines) {
+        List<PdfLine> wrapped = new ArrayList<>();
+        for (PdfLine line : rawLines) {
+            if (line.isHeading || line.isSection || line.isPair || line.text.isEmpty()) {
+                wrapped.add(line);
                 continue;
             }
-            String safeText = escapePdfString(sanitizeAscii(line.text));
-            if (!headerDrawn && line.isHeading) {
-                stream.append("BT /F2 14 Tf 1.000 1.000 1.000 rg 46 ").append(y).append(" Td (")
-                        .append(safeText).append(") Tj ET\n");
-                y = 730;
-                headerDrawn = true;
-                continue;
-            }
-            if (line.isSection) {
-                stream.append("0.918 0.965 1.000 rg 36 ").append(y - 4).append(" 523 18 re f\n");
-                stream.append("BT /F2 10 Tf 0.078 0.169 0.290 rg 42 ").append(y).append(" Td (")
-                        .append(safeText).append(") Tj ET\n");
-                y -= 20;
-            } else if (line.isSub) {
-                stream.append("BT /F2 10 Tf 0.078 0.169 0.290 rg 42 ").append(y).append(" Td (")
-                        .append(safeText).append(") Tj ET\n");
-                y -= 16;
-            } else {
-                stream.append("BT /F1 10 Tf 0.120 0.160 0.220 rg 42 ").append(y).append(" Td (")
-                        .append(safeText).append(") Tj ET\n");
-                y -= 15;
-            }
-            if (y < 48) {
-                break;
+            for (String chunk : wrapText(line.text, 88)) {
+                wrapped.add(new PdfLine(chunk, false, false, line.isSub, false, null, null));
             }
         }
 
-        byte[] contentBytes = stream.toString().getBytes(StandardCharsets.US_ASCII);
+        List<String> pageStreams = new ArrayList<>();
+        StringBuilder currentStream = new StringBuilder();
+        int y = startFirstPageHeader(currentStream, wrapped);
+        int idx = (!wrapped.isEmpty() && wrapped.get(0).isHeading) ? 1 : 0;
+
+        while (idx < wrapped.size()) {
+            PdfLine line = wrapped.get(idx);
+            int neededHeight = line.text.isEmpty() ? 10 : (line.isSection ? 22 : (line.isSub ? 18 : 15));
+            if (y - neededHeight < 52) {
+                pageStreams.add(currentStream.toString());
+                currentStream = new StringBuilder();
+                y = startContinuationPageHeader(currentStream);
+            }
+
+            if (line.text.isEmpty()) {
+                y -= 10;
+            } else if (line.isSection) {
+                currentStream.append("0.918 0.965 1.000 rg 36 ").append(y - 4).append(" 523 18 re f\n");
+                currentStream.append("BT /F2 10 Tf 0.078 0.169 0.290 rg 42 ").append(y).append(" Td (")
+                        .append(pdfStr(line.text)).append(") Tj ET\n");
+                y -= 22;
+            } else if (line.isSub) {
+                currentStream.append("BT /F2 9.5 Tf 0.078 0.169 0.290 rg 42 ").append(y).append(" Td (")
+                        .append(pdfStr(line.text)).append(") Tj ET\n");
+                y -= 17;
+            } else if (line.isPair) {
+                String left = truncate(line.text, 62);
+                String right = safe(line.rightText, "");
+                currentStream.append("BT /F1 10 Tf 0.120 0.160 0.220 rg 42 ").append(y).append(" Td (")
+                        .append(pdfStr(left)).append(") Tj ET\n");
+                currentStream.append("BT /F2 10 Tf 0.078 0.169 0.290 rg 430 ").append(y).append(" Td (")
+                        .append(pdfStr(right)).append(") Tj ET\n");
+                y -= 15;
+            } else {
+                currentStream.append("BT /F1 10 Tf 0.120 0.160 0.220 rg 42 ").append(y).append(" Td (")
+                        .append(pdfStr(line.text)).append(") Tj ET\n");
+                y -= 15;
+            }
+            idx++;
+        }
+        pageStreams.add(currentStream.toString());
+
+        return assemblePdfDocument(pageStreams);
+    }
+
+    private int startFirstPageHeader(StringBuilder stream, List<PdfLine> lines) {
+        stream.append("0.078 0.169 0.290 rg 36 756 523 50 re f\n");
+        stream.append("1.000 0.549 0.259 rg 36 752 523 4 re f\n");
+        if (!lines.isEmpty() && lines.get(0).isHeading) {
+            PdfLine head = lines.get(0);
+            stream.append("BT /F2 13 Tf 1.000 1.000 1.000 rg 46 778 Td (")
+                    .append(pdfStr(head.text)).append(") Tj ET\n");
+            if (hasText(head.badgeText)) {
+                stream.append("BT /F2 10 Tf 1.000 0.549 0.259 rg 442 778 Td (")
+                        .append(pdfStr(head.badgeText)).append(") Tj ET\n");
+            }
+        }
+        return 730;
+    }
+
+    private int startContinuationPageHeader(StringBuilder stream) {
+        stream.append("0.078 0.169 0.290 rg 36 792 523 22 re f\n");
+        stream.append("BT /F2 9 Tf 1.000 1.000 1.000 rg 44 799 Td (STAYLEDGER - CONTINUED) Tj ET\n");
+        return 770;
+    }
+
+    private byte[] assemblePdfDocument(List<String> pageStreams) {
         List<Integer> offsets = new ArrayList<>();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-
         writeAscii(out, "%PDF-1.4\n");
 
-        // 1: Catalog
+        // Obj 1: Catalog, Obj 2: Pages, Obj 3: Helvetica, Obj 4: Helvetica-Bold
+        int pageCount = pageStreams.size();
+        StringBuilder kids = new StringBuilder();
+        for (int p = 0; p < pageCount; p++) {
+            int pageObjNum = 5 + (p * 2);
+            if (p > 0) kids.append(' ');
+            kids.append(pageObjNum).append(" 0 R");
+        }
+
         offsets.add(out.size());
         writeAscii(out, "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
 
-        // 2: Pages
         offsets.add(out.size());
-        writeAscii(out, "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+        writeAscii(out, "2 0 obj\n<< /Type /Pages /Kids [" + kids + "] /Count " + pageCount + " >>\nendobj\n");
 
-        // 3: Page (A4 = 595 x 842)
         offsets.add(out.size());
-        writeAscii(out, "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-                + "/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n");
+        writeAscii(out, "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n");
 
-        // 4: Helvetica regular
         offsets.add(out.size());
-        writeAscii(out, "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n");
+        writeAscii(out, "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n");
 
-        // 5: Helvetica bold
-        offsets.add(out.size());
-        writeAscii(out, "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n");
+        for (int p = 0; p < pageCount; p++) {
+            int pageObjNum = 5 + (p * 2);
+            int streamObjNum = pageObjNum + 1;
+            byte[] contentBytes = pageStreams.get(p).getBytes(StandardCharsets.US_ASCII);
 
-        // 6: Page Content Stream
-        offsets.add(out.size());
-        writeAscii(out, "6 0 obj\n<< /Length " + contentBytes.length + " >>\nstream\n");
-        out.write(contentBytes, 0, contentBytes.length);
-        writeAscii(out, "\nendstream\nendobj\n");
+            offsets.add(out.size());
+            writeAscii(out, pageObjNum + " 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+                    + "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents " + streamObjNum + " 0 R >>\nendobj\n");
+
+            offsets.add(out.size());
+            writeAscii(out, streamObjNum + " 0 obj\n<< /Length " + contentBytes.length + " >>\nstream\n");
+            out.write(contentBytes, 0, contentBytes.length);
+            writeAscii(out, "\nendstream\nendobj\n");
+        }
 
         int xrefStart = out.size();
         writeAscii(out, "xref\n0 " + (offsets.size() + 1) + "\n");
@@ -227,12 +306,49 @@ public class PdfDocumentService {
         return out.toByteArray();
     }
 
+    private List<String> wrapText(String text, int maxLen) {
+        List<String> lines = new ArrayList<>();
+        String remaining = sanitizeAscii(text).trim();
+        while (remaining.length() > maxLen) {
+            int cut = remaining.lastIndexOf(' ', maxLen);
+            if (cut <= 20) {
+                cut = maxLen;
+            }
+            lines.add(remaining.substring(0, cut).trim());
+            remaining = remaining.substring(cut).trim();
+        }
+        if (!remaining.isEmpty()) {
+            lines.add(remaining);
+        }
+        return lines;
+    }
+
+    private long resolveBasePaise(RentInvoice inv) {
+        return inv.getBaseRentPaise() > 0 || inv.getBaseRent() == null
+                ? inv.getBaseRentPaise() : MoneyUtils.toPaise(inv.getBaseRent());
+    }
+
+    private long resolveTotalPaise(RentInvoice inv) {
+        return inv.getTotalAmountPaise() > 0 || inv.getTotalAmount() == null
+                ? inv.getTotalAmountPaise() : MoneyUtils.toPaise(inv.getTotalAmount());
+    }
+
+    private long resolvePaidPaise(RentInvoice inv) {
+        return inv.getPaidAmountPaise() > 0 || inv.getPaidAmount() == null
+                ? inv.getPaidAmountPaise() : MoneyUtils.toPaise(inv.getPaidAmount());
+    }
+
     private void writeAscii(ByteArrayOutputStream out, String text) {
         byte[] bytes = text.getBytes(StandardCharsets.US_ASCII);
         out.write(bytes, 0, bytes.length);
     }
 
+    private String pdfStr(String s) {
+        return sanitizeAscii(s).replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)");
+    }
+
     private String sanitizeAscii(String input) {
+        if (input == null) return "";
         StringBuilder sb = new StringBuilder(input.length());
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
@@ -241,19 +357,82 @@ public class PdfDocumentService {
         return sb.toString();
     }
 
-    private String escapePdfString(String s) {
-        return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)");
+    private String truncate(String val, int max) {
+        if (val == null || val.length() <= max) return val;
+        return val.substring(0, max - 3) + "...";
     }
 
     private String safe(String val, String fallback) {
         return (val == null || val.isBlank()) ? fallback : val.trim();
     }
 
-    private record PdfLine(String text, boolean isHeading, boolean isSection, boolean isSub) {
-        static PdfLine heading(String t) { return new PdfLine(t, true, false, false); }
-        static PdfLine section(String t) { return new PdfLine(t, false, true, false); }
-        static PdfLine sub(String t) { return new PdfLine(t, false, false, true); }
-        static PdfLine text(String t) { return new PdfLine(t, false, false, false); }
-        static PdfLine blank() { return new PdfLine("", false, false, false); }
+    private boolean hasText(String val) {
+        return val != null && !val.isBlank();
+    }
+
+    public record PaidInvoicePdfModel(
+            RentInvoice invoice,
+            List<InvoiceItemResponse> items,
+            String ownerBusinessName,
+            String ownerAddress,
+            String ownerContact,
+            String ownerGstin,
+            String propertyName,
+            String propertyAddress,
+            int floorNumber,
+            String roomNumber,
+            String bedCode,
+            String residentName,
+            String residentPhone,
+            Instant invoiceIssuedAt,
+            Instant paymentPaidAt,
+            String paymentMethodLabel,
+            String transactionReference,
+            String receiptNumber) {
+    }
+
+    private static class PdfLine {
+        final String text;
+        final boolean isHeading;
+        final boolean isSection;
+        final boolean isSub;
+        final boolean isPair;
+        final String rightText;
+        final String badgeText;
+
+        private PdfLine(String text, boolean isHeading, boolean isSection, boolean isSub,
+                        boolean isPair, String rightText, String badgeText) {
+            this.text = text;
+            this.isHeading = isHeading;
+            this.isSection = isSection;
+            this.isSub = isSub;
+            this.isPair = isPair;
+            this.rightText = rightText;
+            this.badgeText = badgeText;
+        }
+
+        static PdfLine heading(String text, String badge) {
+            return new PdfLine(text, true, false, false, false, null, badge);
+        }
+
+        static PdfLine section(String text) {
+            return new PdfLine(text, false, true, false, false, null, null);
+        }
+
+        static PdfLine sub(String text) {
+            return new PdfLine(text, false, false, true, false, null, null);
+        }
+
+        static PdfLine text(String text) {
+            return new PdfLine(text, false, false, false, false, null, null);
+        }
+
+        static PdfLine pair(String left, String right) {
+            return new PdfLine(left, false, false, false, true, right, null);
+        }
+
+        static PdfLine blank() {
+            return new PdfLine("", false, false, false, false, null, null);
+        }
     }
 }

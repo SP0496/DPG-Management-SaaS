@@ -16,12 +16,14 @@ export const OwnerProfileScreen: React.FC = () => {
   const { user, signOut } = useAuth();
   const {
     ownerProfile,
+    ownerGatewayStatus,
     refreshing,
     mutating,
     error,
     clearError,
     refreshAll,
     updateOwnerBusinessProfile,
+    updateOwnerGatewayConfig,
   } = usePortalData();
 
   const [businessName, setBusinessName] = useState(ownerProfile?.businessName ?? '');
@@ -40,6 +42,12 @@ export const OwnerProfileScreen: React.FC = () => {
     ownerProfile?.bankAccountNumber ?? ''
   );
   const [bankIfscCode, setBankIfscCode] = useState(ownerProfile?.bankIfscCode ?? '');
+  const [gatewaySplitLabel, setGatewaySplitLabel] = useState(
+    ownerGatewayStatus?.gatewaySplitLabel ?? ownerProfile?.gatewaySplitLabel ?? ''
+  );
+  const [gatewaySubMerchantId, setGatewaySubMerchantId] = useState(
+    ownerGatewayStatus?.gatewaySubMerchantId ?? ownerProfile?.gatewaySubMerchantId ?? ''
+  );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -54,8 +62,21 @@ export const OwnerProfileScreen: React.FC = () => {
       setBankName(ownerProfile.bankName ?? '');
       setBankAccountNumber(ownerProfile.bankAccountNumber ?? '');
       setBankIfscCode(ownerProfile.bankIfscCode ?? '');
+      setGatewaySplitLabel(ownerProfile.gatewaySplitLabel ?? '');
+      setGatewaySubMerchantId(ownerProfile.gatewaySubMerchantId ?? '');
     }
   }, [ownerProfile]);
+
+  useEffect(() => {
+    if (ownerGatewayStatus) {
+      if (ownerGatewayStatus.gatewaySplitLabel !== undefined) {
+        setGatewaySplitLabel(ownerGatewayStatus.gatewaySplitLabel ?? '');
+      }
+      if (ownerGatewayStatus.gatewaySubMerchantId !== undefined) {
+        setGatewaySubMerchantId(ownerGatewayStatus.gatewaySubMerchantId ?? '');
+      }
+    }
+  }, [ownerGatewayStatus]);
 
   const handleSave = async () => {
     if (!businessName.trim()) {
@@ -187,6 +208,58 @@ export const OwnerProfileScreen: React.FC = () => {
           onPress={handleSave}
           loading={mutating}
           testID="save-owner-profile-button"
+        />
+      </AppCard>
+
+      <AppCard style={styles.card}>
+        <View style={styles.rowBetween}>
+          <Text style={TYPOGRAPHY.h2}>Easebuzz & Slices Settlement</Text>
+          <StatusBadge
+            label={ownerGatewayStatus?.gatewayKycStatus ?? ownerProfile?.gatewayKycStatus ?? 'NOT_STARTED'}
+            tone="accent"
+          />
+        </View>
+        <Text style={TYPOGRAPHY.caption}>
+          Provider: {ownerGatewayStatus?.provider ?? 'EASEBUZZ'} ({ownerGatewayStatus?.environment ?? 'SANDBOX'}) • Slices:{' '}
+          {ownerGatewayStatus?.slicesMarketplaceEnabled ? 'Active' : 'Pending Merchant Activation'}
+        </Text>
+        <AppInput
+          label="Easebuzz Slices Split Label"
+          value={gatewaySplitLabel}
+          onChangeText={setGatewaySplitLabel}
+          placeholder="owner_sunrise_pg"
+          testID="owner-gateway-split-label-input"
+        />
+        <AppInput
+          label="Easebuzz Sub-Merchant ID (Optional)"
+          value={gatewaySubMerchantId}
+          onChangeText={setGatewaySubMerchantId}
+          placeholder="SUB_MERCHANT_001"
+          testID="owner-gateway-submerchant-input"
+        />
+        {ownerGatewayStatus?.prerequisites && ownerGatewayStatus.prerequisites.length > 0 ? (
+          <View style={{ gap: 2 }}>
+            <Text style={TYPOGRAPHY.bodyMedium}>Activation Prerequisites:</Text>
+            {ownerGatewayStatus.prerequisites.map((req, idx) => (
+              <Text key={idx} style={TYPOGRAPHY.caption}>
+                • {req}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+        <AppButton
+          label="Save Easebuzz Split Config"
+          variant="secondary"
+          onPress={async () => {
+            await updateOwnerGatewayConfig({
+              gatewaySplitLabel: gatewaySplitLabel.trim() || undefined,
+              gatewaySubMerchantId: gatewaySubMerchantId.trim() || undefined,
+              gatewaySlicesEnabled: Boolean(gatewaySplitLabel.trim()),
+            });
+            setSavedNotice('Easebuzz Slices configuration saved.');
+          }}
+          loading={mutating}
+          testID="save-owner-gateway-config-button"
         />
       </AppCard>
 

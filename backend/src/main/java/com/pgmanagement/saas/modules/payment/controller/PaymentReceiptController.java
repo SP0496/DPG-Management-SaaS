@@ -1,8 +1,8 @@
 package com.pgmanagement.saas.modules.payment.controller;
 
 import com.pgmanagement.saas.modules.payment.dto.response.PaymentReceiptResponse;
+import com.pgmanagement.saas.modules.payment.service.PaymentDocumentService;
 import com.pgmanagement.saas.modules.payment.service.PaymentService;
-import com.pgmanagement.saas.modules.payment.service.VerifiedPaymentService;
 import com.pgmanagement.saas.shared.dto.ApiResponse;
 import com.pgmanagement.saas.shared.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -15,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
@@ -27,7 +28,7 @@ import java.util.UUID;
 public class PaymentReceiptController {
 
     private final PaymentService paymentService;
-    private final VerifiedPaymentService verifiedPaymentService;
+    private final PaymentDocumentService paymentDocumentService;
 
     @GetMapping("/{id}/receipt")
     @Operation(summary = "Get structured rent receipt for a payment scoped to owner or resident")
@@ -61,18 +62,28 @@ public class PaymentReceiptController {
     }
 
     @GetMapping(value = "/{id}/receipt/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    @Operation(summary = "Download official verified rent receipt PDF scoped to owner or resident")
-    public ResponseEntity<byte[]> downloadPaymentReceiptPdf(@PathVariable UUID id) {
-        byte[] pdf = verifiedPaymentService.generatePaymentReceiptPdfBytes(
+    @Operation(summary = "View or download official verified rent receipt PDF scoped to owner or resident")
+    public ResponseEntity<byte[]> downloadPaymentReceiptPdf(
+            @PathVariable UUID id,
+            @RequestParam(defaultValue = "false") boolean inline) {
+        PaymentDocumentService.PdfDownloadResult res = paymentDocumentService.downloadReceiptPdfForPayment(
                 id,
                 TenantContext.currentUserId(),
                 TenantContext.currentRole()
         );
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_PDF);
-        headers.setContentDisposition(ContentDisposition.attachment()
-                .filename("receipt-" + id.toString().substring(0, 8) + ".pdf")
-                .build());
-        return ResponseEntity.ok().headers(headers).body(pdf);
+        return PaymentDocumentController.pdfResponse(res, inline);
+    }
+
+    @GetMapping(value = "/{id}/invoice/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    @Operation(summary = "View or download paid rent invoice PDF linked to a verified payment")
+    public ResponseEntity<byte[]> downloadPaymentInvoicePdf(
+            @PathVariable UUID id,
+            @RequestParam(defaultValue = "false") boolean inline) {
+        PaymentDocumentService.PdfDownloadResult res = paymentDocumentService.downloadPaidInvoicePdfForPayment(
+                id,
+                TenantContext.currentUserId(),
+                TenantContext.currentRole()
+        );
+        return PaymentDocumentController.pdfResponse(res, inline);
     }
 }

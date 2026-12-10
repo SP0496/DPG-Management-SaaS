@@ -68,4 +68,13 @@ public class Payment extends BaseAuditEntity {
 
     @Column(name = "paid_at")
     private Instant paidAt;
+
+    @Column(name = "gateway_order_id")
+    private UUID gatewayOrderId;
+
+    @Column(name = "gateway_provider", length = 30)
+    private String gatewayProvider;
+
+    @Column(name = "settlement_status", length = 30)
+    private String settlementStatus;
 }

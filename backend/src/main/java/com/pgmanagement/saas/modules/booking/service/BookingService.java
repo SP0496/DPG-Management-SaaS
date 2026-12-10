@@ -14,6 +14,8 @@ import com.pgmanagement.saas.modules.booking.entity.DepositStatus;
 import com.pgmanagement.saas.modules.booking.entity.RentRevisionAgreement;
 import com.pgmanagement.saas.modules.booking.entity.RentRevisionStatus;
 import com.pgmanagement.saas.modules.booking.entity.ResidentAssignment;
+import com.pgmanagement.saas.modules.booking.event.BookingCheckedOutEvent;
+import com.pgmanagement.saas.modules.booking.event.BookingCreatedEvent;
 import com.pgmanagement.saas.modules.booking.repository.BookingRepository;
 import com.pgmanagement.saas.modules.booking.repository.RentRevisionAgreementRepository;
 import com.pgmanagement.saas.modules.booking.repository.ResidentAssignmentRepository;
@@ -37,6 +39,7 @@ import com.pgmanagement.saas.shared.exception.BadRequestException;
 import com.pgmanagement.saas.shared.exception.ConflictException;
 import com.pgmanagement.saas.shared.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -68,6 +71,8 @@ public class BookingService {
     private final OwnerProfileRepository ownerProfileRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+    private final EffectiveRentResolver effectiveRentResolver;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public BookingResponse createBooking(UUID ownerId, CreateBookingRequest request) {
@@ -102,6 +107,7 @@ public class BookingService {
 
         Booking savedBooking = bookingRepository.save(booking);
         syncResidentAssignment(savedBooking);
+        eventPublisher.publishEvent(new BookingCreatedEvent(savedBooking.getId()));
 
         return BookingResponse.from(savedBooking);
     }
@@ -188,7 +194,7 @@ public class BookingService {
 
         LocalDate checkOutDate = (request != null && request.getActualCheckOutDate() != null)
                 ? request.getActualCheckOutDate()
-                : LocalDate.now();
+                : LocalDate.now(INDIA_ZONE);
         booking.setActualCheckOutDate(checkOutDate);
         booking.setStatus(BookingStatus.CHECKED_OUT);
         if (request != null && request.getDepositStatus() != null) {
@@ -201,6 +207,7 @@ public class BookingService {
         roomService.releaseBed(booking.getBedId(), ownerId);
         Booking savedBooking = bookingRepository.save(booking);
         syncResidentAssignment(savedBooking);
+        eventPublisher.publishEvent(new BookingCheckedOutEvent(savedBooking.getId(), checkOutDate));
 
         return BookingResponse.from(savedBooking);
     }
@@ -407,21 +414,7 @@ public class BookingService {
 
     @Transactional(readOnly = true)
     public long resolveEffectiveAgreedRentPaise(Booking booking, LocalDate billingMonth) {
-        LocalDate normalizedMonth = billingMonth != null
-                ? billingMonth.withDayOfMonth(1)
-                : LocalDate.now(INDIA_ZONE).withDayOfMonth(1);
-        long resolvedPaise = residentAssignmentRepository.findByBookingId(booking.getId())
-                .map(ResidentAssignment::getAgreedMonthlyRentPaise)
-                .orElseGet(() -> MoneyUtils.toPaise(booking.getAgreedMonthlyRent()));
-
-        List<RentRevisionAgreement> accepted = rentRevisionAgreementRepository
-                .findAllByBookingIdAndStatusOrderByEffectiveDateAsc(booking.getId(), RentRevisionStatus.ACCEPTED);
-        for (RentRevisionAgreement revision : accepted) {
-            if (!normalizedMonth.isBefore(revision.getEffectiveDate().withDayOfMonth(1))) {
-                resolvedPaise = revision.getProposedRentPaise();
-            }
-        }
-        return resolvedPaise;
+        return effectiveRentResolver.resolveEffectiveAgreedRentPaise(booking, billingMonth);
     }
 
     private Booking findScopedBooking(UUID bookingId, UUID userId, Role role) {

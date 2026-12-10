@@ -27,3 +27,32 @@ export function currentBillingMonthIso(): string {
   const month = String(now.getMonth() + 1).padStart(2, '0');
   return `${year}-${month}-01`;
 }
+
+/**
+ * Normalizes backend property amenities from either a comma-separated string
+ * (ResidentAssignedRoomResponse.propertyAmenities) or a string array into
+ * a deduplicated array of non-empty labels.
+ */
+export function normalizePropertyAmenities(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return Array.from(
+      new Set(
+        raw
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0)
+      )
+    );
+  }
+  if (typeof raw === 'string') {
+    return Array.from(
+      new Set(
+        raw
+          .split(',')
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0)
+      )
+    );
+  }
+  return [];
+}

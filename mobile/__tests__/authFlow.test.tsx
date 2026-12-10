@@ -24,6 +24,16 @@ function jsonFetchResponse(data: unknown, status = 200) {
 }
 
 describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
+  const originalEnv = process.env.EXPO_PUBLIC_AUTH_PROVIDER;
+
+  beforeAll(() => {
+    process.env.EXPO_PUBLIC_AUTH_PROVIDER = 'firebase';
+  });
+
+  afterAll(() => {
+    process.env.EXPO_PUBLIC_AUTH_PROVIDER = originalEnv;
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     (SecureStore as unknown as { __resetStore: () => void }).__resetStore();

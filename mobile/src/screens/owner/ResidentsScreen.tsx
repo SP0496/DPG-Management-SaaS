@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { AppInput } from '../../components/AppInput';
@@ -11,6 +13,7 @@ import { LoadingView } from '../../components/LoadingView';
 import { SectionHeader } from '../../components/SectionHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { usePortalData } from '../../context/PortalDataContext';
+import { OwnerStackParamList } from '../../navigation/OwnerNavigator';
 import { COLORS } from '../../theme/colors';
 import { SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { BookingItem, ResidentItem } from '../../types/domain';
@@ -20,6 +23,7 @@ import { isValidIndianMobile } from '../../utils/validation';
 type SectionTab = 'DIRECTORY' | 'BOOKINGS' | 'INVITATIONS';
 
 export const ResidentsScreen: React.FC = () => {
+  const navigation = useNavigation<NativeStackNavigationProp<OwnerStackParamList>>();
   const {
     properties,
     residents,
@@ -35,6 +39,7 @@ export const ResidentsScreen: React.FC = () => {
     error,
     clearError,
     refreshAll,
+    fetchOwnerBeds,
     fetchResidents,
     fetchInvitations,
     fetchBookings,
@@ -53,6 +58,9 @@ export const ResidentsScreen: React.FC = () => {
   const [tab, setTab] = useState<SectionTab>('DIRECTORY');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddResident, setShowAddResident] = useState(false);
+  const [selectedPropertyId, setSelectedPropertyId] = useState('');
+  const searchQueryRef = useRef(searchQuery);
+  searchQueryRef.current = searchQuery;
 
   const [newPhone, setNewPhone] = useState('');
   const [newName, setNewName] = useState('');
@@ -86,6 +94,31 @@ export const ResidentsScreen: React.FC = () => {
     () => ownerBeds.filter((b) => b.status === 'VACANT'),
     [ownerBeds]
   );
+
+  const resolvedPropertyId = selectedPropertyId || properties[0]?.id;
+
+  useEffect(() => {
+    if (vacantBeds.length > 0 && !vacantBeds.some((b) => b.id === selectedBedId)) {
+      setSelectedBedId(vacantBeds[0].id);
+    }
+  }, [vacantBeds, selectedBedId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const q = searchQueryRef.current.trim() || undefined;
+      Promise.all([
+        fetchOwnerBeds(),
+        fetchResidents({ search: q, page: 0 }),
+      ]).catch(() => undefined);
+    }, [fetchOwnerBeds, fetchResidents])
+  );
+
+  const handleOpenRoomsBeds = () => {
+    navigation.navigate(
+      'RoomsBeds',
+      resolvedPropertyId ? { propertyId: resolvedPropertyId } : undefined
+    );
+  };
 
   const handleSearch = async () => {
     const q = searchQuery.trim() || undefined;
@@ -247,7 +280,23 @@ export const ResidentsScreen: React.FC = () => {
         <AppCard highlighted style={styles.formCard}>
           <Text style={TYPOGRAPHY.h2}>Assign Bed & Check-In: {allocResident.fullName}</Text>
           {vacantBeds.length === 0 ? (
-            <Text style={TYPOGRAPHY.body}>No VACANT beds found. Create a room and add a vacant bed first.</Text>
+            <View style={styles.emptyBedsWrap}>
+              <Text style={TYPOGRAPHY.body}>No VACANT beds found. Create a room and add a vacant bed first.</Text>
+              {properties.length > 1 ? (
+                <FilterChips
+                  options={properties.map((p) => ({ value: p.id, label: p.name }))}
+                  selectedValue={resolvedPropertyId || properties[0].id}
+                  onSelect={setSelectedPropertyId}
+                />
+              ) : null}
+              <AppButton
+                label="Add Rooms & Beds"
+                variant="secondary"
+                iconName="bed-outline"
+                onPress={handleOpenRoomsBeds}
+                testID="assign-bed-add-rooms-button"
+              />
+            </View>
           ) : (
             <FilterChips
               options={vacantBeds.map((b) => ({ value: b.id, label: b.bedCode }))}
@@ -329,6 +378,28 @@ export const ResidentsScreen: React.FC = () => {
               <AppButton label="Cancel" variant="secondary" onPress={() => setReviseBooking(null)} />
             </View>
           </View>
+        </AppCard>
+      ) : null}
+
+      {tab === 'DIRECTORY' && residents.length > 0 && vacantBeds.length === 0 && !allocResident ? (
+        <AppCard highlighted style={styles.formCard}>
+          <Text style={TYPOGRAPHY.h3}>No Vacant Beds Available</Text>
+          <Text style={TYPOGRAPHY.body}>
+            Add a room and at least one vacant bed before assigning a resident.
+          </Text>
+          {properties.length > 1 ? (
+            <FilterChips
+              options={properties.map((p) => ({ value: p.id, label: p.name }))}
+              selectedValue={resolvedPropertyId || properties[0].id}
+              onSelect={setSelectedPropertyId}
+            />
+          ) : null}
+          <AppButton
+            label="Add Rooms & Beds"
+            iconName="bed-outline"
+            onPress={handleOpenRoomsBeds}
+            testID="residents-add-rooms-beds-button"
+          />
         </AppCard>
       ) : null}
 
@@ -477,4 +548,5 @@ const styles = StyleSheet.create({
   itemHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   rowActions: { flexDirection: 'row', gap: SPACING.xs },
   flexBtn: { flex: 1 },
+  emptyBedsWrap: { gap: SPACING.sm },
 });

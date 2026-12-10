@@ -4,13 +4,16 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { AnnouncementsScreen } from '../screens/resident/AnnouncementsScreen';
 import { FoodMenuScreen } from '../screens/resident/FoodMenuScreen';
+import { GatewayCheckoutScreen } from '../screens/resident/GatewayCheckoutScreen';
 import { MyPaymentsScreen } from '../screens/resident/MyPaymentsScreen';
 import { MyRoomScreen } from '../screens/resident/MyRoomScreen';
 import { PaymentHistoryScreen } from '../screens/resident/PaymentHistoryScreen';
+import { PaymentStatusScreen } from '../screens/resident/PaymentStatusScreen';
 import { ResidentComplaintsScreen } from '../screens/resident/ResidentComplaintsScreen';
 import { ResidentHomeScreen } from '../screens/resident/ResidentHomeScreen';
 import { ResidentProfileScreen } from '../screens/resident/ResidentProfileScreen';
 import { COLORS } from '../theme/colors';
+import { GatewayPaymentOrder } from '../types/domain';
 
 export type ResidentTabParamList = {
   ResidentHome: undefined;
@@ -22,6 +25,8 @@ export type ResidentTabParamList = {
 
 export type ResidentStackParamList = {
   ResidentTabs: undefined;
+  GatewayCheckout: { invoiceId: string };
+  PaymentStatus: { orderId: string; initialOrder?: GatewayPaymentOrder };
   PaymentHistory: undefined;
   Announcements: undefined;
   FoodMenu: undefined;
@@ -72,7 +77,7 @@ const ResidentTabNavigator: React.FC = () => {
       <Tab.Screen
         name="MyPayments"
         component={MyPaymentsScreen}
-        options={{ title: 'My Payments', tabBarLabel: 'Payments' }}
+        options={{ title: 'My Rent & Payments', tabBarLabel: 'Payments' }}
       />
       <Tab.Screen
         name="ResidentComplaints"
@@ -102,6 +107,16 @@ export const ResidentNavigator: React.FC = () => {
         name="ResidentTabs"
         component={ResidentTabNavigator}
         options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="GatewayCheckout"
+        component={GatewayCheckoutScreen}
+        options={{ title: 'Pay Rent' }}
+      />
+      <Stack.Screen
+        name="PaymentStatus"
+        component={PaymentStatusScreen}
+        options={{ title: 'Payment Status' }}
       />
       <Stack.Screen
         name="PaymentHistory"

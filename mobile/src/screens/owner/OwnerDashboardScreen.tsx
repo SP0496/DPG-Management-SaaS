@@ -219,7 +219,12 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
           await markAllNotificationsRead();
         }}
         onOpenNotificationTarget={(notif) => {
-          if (notif.transactionSubmissionId || notif.targetType === 'PAYMENT_SUBMISSION') {
+          if (
+            notif.transactionSubmissionId ||
+            notif.targetType === 'PAYMENT_SUBMISSION' ||
+            notif.targetType === 'GATEWAY_PAYMENT_RECEIVED' ||
+            notif.targetType === 'GATEWAY_PAYMENT_REFUNDED'
+          ) {
             navigation.navigate('OwnerPayments');
           }
         }}

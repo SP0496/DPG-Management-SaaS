@@ -44,8 +44,8 @@ Get-Content $EnvFile | ForEach-Object {
     }
 }
 
-# Validate secrets
-foreach ($varName in @('DB_PASSWORD', 'JWT_SECRET')) {
+# Validate secrets and critical OTP security settings
+foreach ($varName in @('DB_PASSWORD', 'JWT_SECRET', 'OTP_HMAC_SECRET')) {
     $val = [Environment]::GetEnvironmentVariable($varName, 'Process')
 
     if ([string]::IsNullOrWhiteSpace($val)) {
@@ -53,17 +53,32 @@ foreach ($varName in @('DB_PASSWORD', 'JWT_SECRET')) {
     }
 }
 
+$jwtSecret = [Environment]::GetEnvironmentVariable('JWT_SECRET', 'Process').Trim()
+$otpHmacSecret = [Environment]::GetEnvironmentVariable('OTP_HMAC_SECRET', 'Process').Trim()
+if ([System.Text.Encoding]::UTF8.GetByteCount($otpHmacSecret) -lt 32) {
+    throw 'OTP_HMAC_SECRET must be at least 32 bytes.'
+}
+if ($otpHmacSecret -ceq $jwtSecret) {
+    throw 'OTP_HMAC_SECRET must be distinct from JWT_SECRET.'
+}
+
+$smsProvider = [Environment]::GetEnvironmentVariable('SMS_PROVIDER', 'Process')
+$twoFactorKey = [Environment]::GetEnvironmentVariable('TWOFACTOR_API_KEY', 'Process')
+if ($smsProvider -eq '2factor' -and [string]::IsNullOrWhiteSpace($twoFactorKey)) {
+    Write-Warning 'SMS_PROVIDER=2factor is selected but TWOFACTOR_API_KEY is blank; SmsConfig will fall back to MockSmsProvider.'
+}
+
 if (-not (Test-Path $GoogleServicesMobile)) {
     Write-Warning "google-services.json not found."
 }
 
-# Start PostgreSQL
-Write-Host "Starting PostgreSQL..." -ForegroundColor Cyan
+# Start PostgreSQL and Redis
+Write-Host "Starting PostgreSQL 16 and Redis 7..." -ForegroundColor Cyan
 
-docker compose --env-file $EnvFile -f (Join-Path $RootDir 'infra\docker-compose.yml') up -d postgres
+docker compose --env-file $EnvFile -f (Join-Path $RootDir 'infra\docker-compose.yml') up -d postgres redis
 
 if ($LASTEXITCODE -ne 0) {
-    throw "PostgreSQL startup failed."
+    throw "PostgreSQL / Redis startup failed."
 }
 
 # Verify versions
