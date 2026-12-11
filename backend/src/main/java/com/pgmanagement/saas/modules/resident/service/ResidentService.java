@@ -13,11 +13,16 @@ import com.pgmanagement.saas.shared.exception.BadRequestException;
 import com.pgmanagement.saas.shared.exception.ConflictException;
 import com.pgmanagement.saas.shared.exception.ForbiddenException;
 import com.pgmanagement.saas.shared.exception.ResourceNotFoundException;
+import com.pgmanagement.saas.shared.security.SecurityProperties;
 import com.pgmanagement.saas.shared.util.PhoneNumberUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.pgmanagement.saas.modules.booking.entity.BookingStatus;
+import com.pgmanagement.saas.modules.booking.repository.BookingRepository;
+import com.pgmanagement.saas.modules.resident.repository.ResidentInvitationRepository;
+import java.util.HashSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -30,6 +35,9 @@ public class ResidentService {
 
     private final ResidentProfileRepository residentProfileRepository;
     private final UserRepository userRepository;
+    private final BookingRepository bookingRepository;
+    private final ResidentInvitationRepository invitationRepository;
+    private final SecurityProperties securityProperties;
 
     @Transactional
     public void initializeProfileForResident(User residentUser) {
@@ -98,6 +106,9 @@ public class ResidentService {
             return ResidentProfileResponse.from(savedProfile, existingUser);
         }
 
+        if (securityProperties.normalizedOwnerPhones().contains(normalizedPhone)) {
+            throw new ConflictException("This phone number is reserved for Owner registration");
+        }
         if (normalizedEmail != null && userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             throw new ConflictException("A user with this email already exists");
         }
@@ -134,10 +145,25 @@ public class ResidentService {
 
     @Transactional(readOnly = true)
     public PagedResponse<ResidentProfileResponse> searchResidentsByOwner(
-            UUID ownerId, Boolean kycVerified, String search, int page, int size) {
+            UUID ownerId, UUID propertyId, boolean unassignedOnly, Boolean kycVerified, String search, int page, int size) {
+        var assigned = new HashSet<UUID>();
+        if (propertyId != null || unassignedOnly) {
+            bookingRepository.findAllByOwnerId(ownerId).stream()
+                    .filter(booking -> booking.getStatus() == BookingStatus.ACTIVE
+                            || booking.getStatus() == BookingStatus.NOTICE_GIVEN)
+                    .filter(booking -> unassignedOnly || propertyId.equals(booking.getPropertyId()))
+                    .forEach(booking -> assigned.add(booking.getResidentId()));
+            invitationRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId).stream()
+                    .filter(invite -> invite.getStatus() == com.pgmanagement.saas.modules.resident.entity.InvitationStatus.PENDING)
+                    .filter(invite -> invite.getPropertyId() != null)
+                    .filter(invite -> unassignedOnly || propertyId.equals(invite.getPropertyId()))
+                    .forEach(invite -> assigned.add(invite.getResidentUserId()));
+        }
         String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
         List<ResidentProfileResponse> filtered = residentProfileRepository.findAllByOwnerId(ownerId)
                 .stream()
+                .filter(profile -> unassignedOnly ? !assigned.contains(profile.getUserId())
+                        : propertyId == null || assigned.contains(profile.getUserId()))
                 .map(profile -> ResidentProfileResponse.from(
                         profile,
                         userRepository.findById(profile.getUserId()).orElse(null)))

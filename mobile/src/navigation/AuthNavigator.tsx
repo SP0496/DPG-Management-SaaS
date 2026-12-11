@@ -2,11 +2,12 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { MobileLoginScreen } from '../screens/auth/MobileLoginScreen';
 import { OtpVerificationScreen } from '../screens/auth/OtpVerificationScreen';
-import { COLORS } from '../theme/colors';
+import { PALETTE } from '../theme/colors';
 
 export type AuthStackParamList = {
-  MobileLogin: undefined;
-  OtpVerification: undefined;
+  MobileLogin: { inviteCode: string } | undefined;
+  OwnerRegistration: undefined;
+  OtpVerification: { registering: boolean } | undefined;
 };
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
@@ -15,10 +16,8 @@ export const AuthNavigator: React.FC = () => {
   return (
     <Stack.Navigator
       screenOptions={{
-        headerStyle: { backgroundColor: COLORS.midnightNavy },
-        headerTintColor: COLORS.iceBlue,
-        headerTitleStyle: { fontWeight: '700' },
-        contentStyle: { backgroundColor: COLORS.iceBlue },
+        headerShown: false,
+        contentStyle: { backgroundColor: PALETTE.neutral },
       }}
     >
       <Stack.Screen
@@ -26,6 +25,7 @@ export const AuthNavigator: React.FC = () => {
         component={MobileLoginScreen}
         options={{ title: 'GrihaSutra' }}
       />
+      <Stack.Screen name="OwnerRegistration" component={MobileLoginScreen} />
       <Stack.Screen
         name="OtpVerification"
         component={OtpVerificationScreen}

@@ -19,6 +19,9 @@ import com.pgmanagement.saas.modules.users.dto.response.UserResponse;
 import com.pgmanagement.saas.modules.users.entity.Role;
 import com.pgmanagement.saas.modules.users.entity.User;
 import com.pgmanagement.saas.modules.users.repository.UserRepository;
+import com.pgmanagement.saas.shared.exception.BadRequestException;
+import com.pgmanagement.saas.shared.exception.ConflictException;
+import com.pgmanagement.saas.shared.exception.ForbiddenException;
 import com.pgmanagement.saas.shared.exception.UnauthorizedException;
 import com.pgmanagement.saas.shared.security.JwtTokenProvider;
 import com.pgmanagement.saas.shared.security.SecurityProperties;
@@ -75,6 +78,8 @@ public class AuthService {
 
         Optional<User> existingUserOpt = userRepository.findByPhone(normalizedPhone);
         boolean isNewUser = existingUserOpt.isEmpty();
+        String registrationEmail = resolveOwnerRegistrationEmail(request.getRegistrationEmail(),
+                request.getFullName(), isNewUser, isApprovedOwner(normalizedPhone, null));
         User user;
 
         if (existingUserOpt.isPresent()) {
@@ -82,6 +87,7 @@ public class AuthService {
             if (!user.isActive() || !user.isAccountNonLocked()) {
                 throw new UnauthorizedException("User account is disabled or locked");
             }
+            authorizeExistingLogin(user, normalizedPhone, request.getInviteCode());
             if ((user.getFullName() == null || user.getFullName().isBlank())
                     && request.getFullName() != null && !request.getFullName().isBlank()) {
                 user.setFullName(request.getFullName().trim());
@@ -90,11 +96,13 @@ public class AuthService {
             user.setLastLoginAt(Instant.now());
             user = userRepository.save(user);
         } else {
-            Role assignedRole = resolveRoleForPhone(normalizedPhone);
+            requireApprovedOwnerEnrollment(normalizedPhone, null, request.getInviteCode());
+            Role assignedRole = Role.OWNER;
             String fullName = resolveInitialFullName(request.getFullName(), null, assignedRole);
 
             user = User.builder()
                     .phone(normalizedPhone)
+                    .email(registrationEmail)
                     .fullName(fullName)
                     .role(assignedRole)
                     .active(true)
@@ -109,7 +117,6 @@ public class AuthService {
             ownerService.initializeProfileForOwner(user, null);
         } else {
             residentService.initializeProfileForResident(user);
-            residentInvitationService.verifyOrAutoAcceptOnLogin(user, request.getInviteCode());
         }
 
         return issueTokens(user, isNewUser);
@@ -133,6 +140,8 @@ public class AuthService {
                 .or(() -> userRepository.findByPhone(normalizedPhone));
 
         boolean isNewUser = existingUserOpt.isEmpty();
+        String registrationEmail = resolveOwnerRegistrationEmail(request.getRegistrationEmail(),
+                request.getFullName(), isNewUser, isApprovedOwner(normalizedPhone, verifiedToken.verifiedClaimRole()));
         User user;
 
         if (existingUserOpt.isPresent()) {
@@ -143,6 +152,7 @@ public class AuthService {
             if (!user.isActive() || !user.isAccountNonLocked()) {
                 throw new UnauthorizedException("User account is disabled or locked");
             }
+            authorizeExistingLogin(user, normalizedPhone, request.getInviteCode());
             if (user.getFirebaseUid() == null) {
                 user.setFirebaseUid(verifiedToken.uid());
             }
@@ -154,9 +164,10 @@ public class AuthService {
             user.setLastLoginAt(Instant.now());
             user = userRepository.save(user);
         } else {
-            Role assignedRole = resolveRoleFromTrustedSources(verifiedToken, normalizedPhone);
+            requireApprovedOwnerEnrollment(normalizedPhone, verifiedToken.verifiedClaimRole(), request.getInviteCode());
+            Role assignedRole = Role.OWNER;
             String fullName = resolveInitialFullName(request.getFullName(), verifiedToken.name(), assignedRole);
-            String email = resolveOptionalEmail(verifiedToken.email());
+            String email = registrationEmail != null ? registrationEmail : resolveOptionalEmail(verifiedToken.email());
 
             user = User.builder()
                     .firebaseUid(verifiedToken.uid())
@@ -176,7 +187,6 @@ public class AuthService {
             ownerService.initializeProfileForOwner(user, null);
         } else {
             residentService.initializeProfileForResident(user);
-            residentInvitationService.verifyOrAutoAcceptOnLogin(user, request.getInviteCode());
         }
 
         return issueTokens(user, isNewUser);
@@ -240,18 +250,28 @@ public class AuthService {
         return UserResponse.from(user);
     }
 
-    private Role resolveRoleFromTrustedSources(FirebaseTokenDetails verifiedToken, String normalizedPhone) {
-        if (verifiedToken.verifiedClaimRole() != null) {
-            return verifiedToken.verifiedClaimRole();
-        }
-        return resolveRoleForPhone(normalizedPhone);
+    private boolean isApprovedOwner(String phone, Role verifiedClaimRole) {
+        return verifiedClaimRole == Role.OWNER || securityProperties.normalizedOwnerPhones().contains(phone);
     }
 
-    private Role resolveRoleForPhone(String normalizedPhone) {
-        if (securityProperties.normalizedOwnerPhones().contains(normalizedPhone)) {
-            return Role.OWNER;
+    private void requireApprovedOwnerEnrollment(String phone, Role verifiedClaimRole, String inviteCode) {
+        if (inviteCode != null && !inviteCode.isBlank()) {
+            throw new ForbiddenException("This invitation cannot be used with the verified mobile number");
         }
-        return Role.RESIDENT;
+        if (!isApprovedOwner(phone, verifiedClaimRole)) {
+            throw new ForbiddenException("An Owner invitation is required to register as a Resident");
+        }
+    }
+
+    private void authorizeExistingLogin(User user, String verifiedPhone, String inviteCode) {
+        if (inviteCode != null && !inviteCode.isBlank() && !user.getPhone().equals(verifiedPhone)) {
+            throw new ForbiddenException("Invitation mobile number does not match the verified phone");
+        }
+        if (user.getRole() == Role.RESIDENT) {
+            residentInvitationService.authorizeResidentLogin(user, inviteCode);
+        } else if (inviteCode != null && !inviteCode.isBlank()) {
+            throw new ForbiddenException("A Resident invitation cannot be used with an Owner account");
+        }
     }
 
     private String resolveInitialFullName(String requestName, String tokenName, Role role) {
@@ -262,6 +282,25 @@ public class AuthService {
             return tokenName.trim();
         }
         return role == Role.OWNER ? "PG Owner" : "PG Resident";
+    }
+
+    private String resolveOwnerRegistrationEmail(String email, String fullName, boolean newUser, boolean approvedOwner) {
+        if (email == null) return null;
+        if (!newUser) {
+            throw new ConflictException(
+                    "An account already exists for this mobile number. Sign in instead.");
+        }
+        if (!approvedOwner) {
+            throw new UnauthorizedException("This mobile number is not approved for owner registration");
+        }
+        if (fullName == null || fullName.trim().length() < 2 || email.isBlank()) {
+            throw new BadRequestException("Full name and email are required");
+        }
+        String normalized = email.trim().toLowerCase(java.util.Locale.ROOT);
+        if (userRepository.existsByEmailIgnoreCase(normalized)) {
+            throw new com.pgmanagement.saas.shared.exception.ConflictException("Email address is already registered");
+        }
+        return normalized;
     }
 
     private String resolveOptionalEmail(String rawEmail) {

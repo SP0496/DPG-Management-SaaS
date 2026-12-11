@@ -52,6 +52,7 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
     jest.clearAllMocks();
     jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction } as never);
     (SecureStore as unknown as { __resetStore: () => void }).__resetStore();
+    await SecureStore.setItemAsync('pg_app_security_config_v1', JSON.stringify({ hasConfiguredLocalSecurity: true }));
     await SecureStore.setItemAsync(
       'pg_management_verified_session_v1',
       JSON.stringify({

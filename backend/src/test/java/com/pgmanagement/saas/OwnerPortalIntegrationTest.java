@@ -26,6 +26,27 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OwnerPortalIntegrationTest extends AbstractIntegrationTest {
 
     @Test
+    void dashboardUsesOnlyTheSelectedOwnedProperty() throws Exception {
+        AuthSession owner = authenticateAllowlistedOwnerOne();
+        String first = createProperty(owner, "North PG", "Bengaluru", 5, 3, 200);
+        String second = createProperty(owner, "South PG", "Bengaluru", 5, 3, 200);
+        addBed(owner, createRoom(owner, first, "101", 1, "DOUBLE", 11000), "101-A");
+        createRoom(owner, second, "201", 2, "SINGLE", 15000);
+
+        mockMvc.perform(get("/owners/dashboard").param("propertyId", second)
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalProperties", is(1)))
+                .andExpect(jsonPath("$.data.totalRooms", is(1)))
+                .andExpect(jsonPath("$.data.totalBeds", is(0)));
+
+        AuthSession other = authenticateAllowlistedOwnerTwo();
+        mockMvc.perform(get("/owners/dashboard").param("propertyId", first)
+                        .header("Authorization", "Bearer " + other.accessToken()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void supportsMultiplePropertiesPaginationSearchAndFloorOccupancy() throws Exception {
         AuthSession owner = authenticateAllowlistedOwnerOne();
 

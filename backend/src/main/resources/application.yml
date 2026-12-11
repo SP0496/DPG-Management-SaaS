@@ -104,7 +104,7 @@ app:
       enabled: ${DEV_OTP_RETRIEVAL_ENABLED:false}
     otp-length: ${SMS_OTP_LENGTH:6}
     otp-expiration-seconds: ${SMS_OTP_EXPIRATION_SECONDS:300}
-    resend-cooldown-seconds: ${SMS_RESEND_COOLDOWN_SECONDS:60}
+    resend-cooldown-seconds: ${SMS_RESEND_COOLDOWN_SECONDS:30}
     max-verify-attempts: ${SMS_MAX_VERIFY_ATTEMPTS:3}
     hourly-phone-limit: ${SMS_HOURLY_PHONE_LIMIT:5}
   firebase:

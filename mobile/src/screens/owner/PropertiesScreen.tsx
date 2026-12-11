@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { AppInput } from '../../components/AppInput';
@@ -13,7 +13,7 @@ import { LoadingView } from '../../components/LoadingView';
 import { SectionHeader } from '../../components/SectionHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { usePortalData } from '../../context/PortalDataContext';
-import { OwnerStackParamList } from '../../navigation/OwnerNavigator';
+import { OwnerTabParamList } from '../../navigation/OwnerNavigator';
 import { COLORS } from '../../theme/colors';
 import { SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { PropertyItem, PropertyType } from '../../types/domain';
@@ -27,7 +27,7 @@ const PROPERTY_TYPES: { value: PropertyType; label: string }[] = [
 ];
 
 export const PropertiesScreen: React.FC = () => {
-  const navigation = useNavigation<NativeStackNavigationProp<OwnerStackParamList>>();
+  const navigation = useNavigation<BottomTabNavigationProp<OwnerTabParamList>>();
   const {
     properties,
     propertiesMeta,
@@ -38,6 +38,7 @@ export const PropertiesScreen: React.FC = () => {
     clearError,
     refreshAll,
     fetchProperties,
+    selectProperty,
     createProperty,
     updateProperty,
     updatePropertyRentConfig,
@@ -315,7 +316,7 @@ export const PropertiesScreen: React.FC = () => {
             <AppButton
               label="Rooms & Beds"
               iconName="bed-outline"
-              onPress={() => navigation.navigate('RoomsBeds', { propertyId: prop.id })}
+              onPress={() => { selectProperty(prop.id); navigation.navigate('RoomsBeds'); }}
               testID={`property-rooms-beds-${prop.id}`}
             />
           </AppCard>

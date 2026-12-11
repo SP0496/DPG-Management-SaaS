@@ -1,145 +1,42 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
-import { AppButton } from '../../components/AppButton';
-import { AppCard } from '../../components/AppCard';
 import { AppInput } from '../../components/AppInput';
-import { AppScreen } from '../../components/AppScreen';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { useAuth } from '../../context/AuthContext';
 import { AuthStackParamList } from '../../navigation/AuthNavigator';
-import { COLORS } from '../../theme/colors';
-import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
-import { isValidOtp } from '../../utils/validation';
+import { PALETTE } from '../../theme/colors';
+import { AuthAction, AuthLink, PhoneAuthLayout } from './PhoneAuthLayout';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'OtpVerification'>;
 
-export const OtpVerificationScreen: React.FC<Props> = ({ navigation }) => {
-  const {
-    pendingPhone,
-    resendCooldown,
-    isSubmitting,
-    authError,
-    clearAuthError,
-    verifyOtp,
-    resendOtp,
-  } = useAuth();
-
+export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) => {
+  const { pendingPhone, resendCooldown, isSubmitting, authError, clearAuthError, verifyOtp, resendOtp } = useAuth();
   const [otp, setOtp] = useState('');
-  const [localError, setLocalError] = useState<string | undefined>();
-
-  const handleVerify = async () => {
-    clearAuthError();
-    setLocalError(undefined);
-    const cleaned = otp.replace(/\D/g, '');
-    if (!isValidOtp(cleaned)) {
-      setLocalError('Enter the 6-digit numeric OTP sent to your mobile.');
-      return;
-    }
-    await verifyOtp(cleaned);
-  };
-
-  const handleResend = async () => {
-    clearAuthError();
-    setLocalError(undefined);
-    await resendOtp();
-  };
+  const [sentAgain, setSentAgain] = useState(false);
+  const back = () => { clearAuthError(); navigation.goBack(); };
 
   return (
-    <AppScreen edges={['top', 'bottom', 'left', 'right']}>
-      <View style={styles.header}>
-        <View style={styles.iconCircle}>
-          <Ionicons name="chatbox-ellipses-outline" size={26} color={COLORS.midnightNavy} />
-        </View>
-        <Text style={TYPOGRAPHY.h1}>Verify Mobile Number</Text>
-        <Text style={styles.subtitle}>
-          Enter the 6-digit SMS code sent to +91 {pendingPhone ?? '----------'}.
-        </Text>
-      </View>
-
+    <PhoneAuthLayout title="Verify your mobile number"
+      subtitle={pendingPhone ? `Enter the 6-digit code sent to +91 ${pendingPhone}.` : 'Go back to request a new code.'}
+      onBack={back} backDisabled={isSubmitting}>
       {authError ? <ErrorBanner message={authError} onDismiss={clearAuthError} /> : null}
-
-      <AppCard style={styles.card}>
-        <AppInput
-          label="6-Digit Verification Code"
-          iconName="lock-closed-outline"
-          placeholder="000000"
-          keyboardType="number-pad"
-          maxLength={6}
-          value={otp}
-          onChangeText={(text) => {
-            setOtp(text.replace(/\D/g, ''));
-            if (localError) setLocalError(undefined);
-            if (authError) clearAuthError();
-          }}
-          error={localError}
-          testID="otp-input"
-        />
-
-        <AppButton
-          label={isSubmitting ? 'Verifying OTP...' : 'Verify & Sign In'}
-          onPress={handleVerify}
-          loading={isSubmitting}
-          disabled={otp.replace(/\D/g, '').length !== 6 || isSubmitting}
-          testID="verify-otp-button"
-        />
-
-        <View style={styles.resendRow}>
-          <Text style={TYPOGRAPHY.caption}>
-            {resendCooldown > 0
-              ? `Resend available in ${resendCooldown}s`
-              : 'Did not receive the SMS code?'}
-          </Text>
-          <AppButton
-            label={resendCooldown > 0 ? `Resend (${resendCooldown}s)` : 'Resend OTP'}
-            variant="secondary"
-            onPress={handleResend}
-            disabled={resendCooldown > 0 || isSubmitting}
-            testID="resend-otp-button"
-          />
-        </View>
-
-        <AppButton
-          label="Change Mobile Number"
-          variant="secondary"
-          onPress={() => {
-            clearAuthError();
-            navigation.goBack();
-          }}
-          disabled={isSubmitting}
-        />
-      </AppCard>
-    </AppScreen>
+      {sentAgain && !authError ? <Text accessibilityLiveRegion="polite" style={styles.status}>A new code was sent.</Text> : null}
+      <AppInput label="6-digit verification code" iconName="lock-closed-outline"
+        placeholder="Enter your code" keyboardType="number-pad" autoComplete="sms-otp"
+        textContentType="oneTimeCode" maxLength={6} value={otp} testID="otp-input"
+        onChangeText={(value) => { setOtp(value.replace(/\D/g, '')); clearAuthError(); }} />
+      <AuthAction label={isSubmitting ? 'Checking code…' : route.params?.registering ? 'Verify & Create Account' : 'Verify & Login'}
+        onPress={() => { setSentAgain(false); void verifyOtp(otp); }}
+        disabled={!pendingPhone || otp.length !== 6} loading={isSubmitting} testID="verify-otp-button" />
+      <AuthLink label={resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend OTP'}
+        testID="resend-otp-button" disabled={!pendingPhone || resendCooldown > 0 || isSubmitting}
+        onPress={async () => {
+          if (await resendOtp()) { setOtp(''); setSentAgain(true); }
+        }} />
+      <AuthLink label="Change Mobile Number" onPress={back} disabled={isSubmitting} />
+    </PhoneAuthLayout>
   );
 };
 
-const styles = StyleSheet.create({
-  header: {
-    marginTop: SPACING.md,
-    gap: SPACING.sm,
-  },
-  iconCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: RADII.lg,
-    backgroundColor: COLORS.tangerine,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: SPACING.xs,
-  },
-  subtitle: {
-    ...TYPOGRAPHY.body,
-    color: COLORS.midnightNavyMuted,
-    lineHeight: 20,
-  },
-  card: {
-    gap: SPACING.md,
-  },
-  resendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: SPACING.xs,
-  },
-});
+const styles = StyleSheet.create({ status: { color: PALETTE.primary, textAlign: 'center', fontWeight: '600' } });

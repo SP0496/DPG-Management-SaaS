@@ -105,11 +105,12 @@ public class ResidentInvitationService {
 
     @Transactional(readOnly = true)
     public PagedResponse<ResidentInvitationResponse> searchInvitationsForOwner(
-            UUID ownerId, InvitationStatus status, String search, int page, int size) {
+            UUID ownerId, UUID propertyId, InvitationStatus status, String search, int page, int size) {
         String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
         List<ResidentInvitationResponse> filtered = invitationRepository
                 .findAllByOwnerIdOrderByCreatedAtDesc(ownerId)
                 .stream()
+                .filter(inv -> propertyId == null || propertyId.equals(inv.getPropertyId()))
                 .map(this::mapWithMetadata)
                 .filter(inv -> status == null || inv.getStatus() == status)
                 .filter(inv -> normalizedSearch.isEmpty()
@@ -137,44 +138,32 @@ public class ResidentInvitationService {
     public ResidentInvitationResponse acceptInvitationAsResident(UUID residentUserId, String rawInviteCode) {
         User user = userRepository.findById(residentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resident account not found"));
-        ResidentInvitation accepted = verifyAndAcceptCode(user, rawInviteCode);
+        ResidentInvitation accepted = verifyAndAcceptCode(user, rawInviteCode, false);
         return mapWithMetadata(accepted);
     }
 
     @Transactional
-    public void verifyOrAutoAcceptOnLogin(User user, String optionalInviteCode) {
-        if (user.getRole() != Role.RESIDENT) {
+    public void authorizeResidentLogin(User user, String inviteCode) {
+        // Owner onboarding creates the resident record before the first verified sign-in.
+        boolean firstLogin = user.getLastLoginAt() == null && user.getFirebaseUid() == null;
+        if (inviteCode == null || inviteCode.isBlank()) {
+            if (firstLogin) {
+                throw new ForbiddenException("Open the invitation from your PG owner before signing in for the first time");
+            }
             return;
         }
-        if (optionalInviteCode != null && !optionalInviteCode.isBlank()) {
-            verifyAndAcceptCode(user, optionalInviteCode);
-        }
-        Instant now = Instant.now();
-        List<ResidentInvitation> pending = invitationRepository
-                .findAllByPhoneAndStatus(user.getPhone(), InvitationStatus.PENDING);
-        for (ResidentInvitation inv : pending) {
-            if (inv.getExpiresAt().isBefore(now)) {
-                inv.setStatus(InvitationStatus.EXPIRED);
-            } else {
-                inv.setResidentUserId(user.getId());
-                inv.setStatus(InvitationStatus.ACCEPTED);
-                inv.setAcceptedAt(now);
-                attachResidentProfileToOwnerIfUnassigned(user.getId(), inv.getOwnerId());
-            }
-        }
-        if (!pending.isEmpty()) {
-            invitationRepository.saveAll(pending);
-        }
+        verifyAndAcceptCode(user, inviteCode, firstLogin);
     }
 
-    private ResidentInvitation verifyAndAcceptCode(User user, String rawInviteCode) {
+    private ResidentInvitation verifyAndAcceptCode(User user, String rawInviteCode, boolean firstLogin) {
         if (user.getRole() != Role.RESIDENT) {
             throw new ForbiddenException("Only resident accounts can claim resident invitations");
         }
         ResidentInvitation invitation = invitationRepository.findByTokenHash(sha256Hex(rawInviteCode.trim()))
                 .orElseThrow(() -> new BadRequestException("Invalid invitation code"));
 
-        if (!invitation.getPhone().equals(user.getPhone())) {
+        if (!invitation.getPhone().equals(user.getPhone())
+                || !invitation.getResidentUserId().equals(user.getId())) {
             throw new ForbiddenException("Invitation mobile number does not match the signed-in account");
         }
         if (invitation.getStatus() == InvitationStatus.REVOKED) {
@@ -186,9 +175,15 @@ public class ResidentInvitationService {
             throw new BadRequestException("This invitation has expired");
         }
         if (invitation.getStatus() == InvitationStatus.ACCEPTED) {
+            if (firstLogin) {
+                throw new BadRequestException("This invitation has already been used");
+            }
             return invitation;
         }
 
+        if (invitation.getPropertyId() != null) {
+            propertyService.assertActivePropertyOwnedBy(invitation.getPropertyId(), invitation.getOwnerId());
+        }
         attachResidentProfileToOwnerIfUnassigned(user.getId(), invitation.getOwnerId());
         invitation.setResidentUserId(user.getId());
         invitation.setStatus(InvitationStatus.ACCEPTED);

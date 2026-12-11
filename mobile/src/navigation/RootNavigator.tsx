@@ -7,6 +7,7 @@ import { AppLockScreen } from '../screens/auth/AppLockScreen';
 import { SplashScreen } from '../screens/auth/SplashScreen';
 import { COLORS } from '../theme/colors';
 import { AuthNavigator } from './AuthNavigator';
+import { authLinking } from './residentInvitationLink';
 import { OwnerNavigator } from './OwnerNavigator';
 import { ResidentNavigator } from './ResidentNavigator';
 
@@ -18,7 +19,7 @@ const AppNavigationTheme = {
     card: COLORS.midnightNavy,
     text: COLORS.midnightNavy,
     border: COLORS.navyBorder,
-    primary: COLORS.tangerine,
+    primary: COLORS.midnightNavy,
     notification: COLORS.tangerine,
   },
 };
@@ -33,7 +34,7 @@ export const RootNavigator: React.FC = () => {
 
   if (!isAuthenticated) {
     return (
-      <NavigationContainer theme={AppNavigationTheme}>
+      <NavigationContainer linking={authLinking} theme={AppNavigationTheme}>
         <AuthNavigator />
       </NavigationContainer>
     );

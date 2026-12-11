@@ -34,11 +34,13 @@
     "expo-secure-store": "~14.0.0",
     "expo-sharing": "~13.0.1",
     "expo-status-bar": "~2.0.0",
+    "lucide-react-native": "^1.89.0",
     "qrcode": "^1.5.4",
     "react": "18.3.1",
     "react-native": "0.76.3",
     "react-native-safe-area-context": "4.12.0",
     "react-native-screens": "~4.1.0",
+    "react-native-svg": "15.8.0",
     "react-native-webview": "13.12.5",
     "zod": "^3.23.8"
   },
@@ -58,8 +60,11 @@
       "<rootDir>/jest.setup.ts"
     ],
     "transformIgnorePatterns": [
-      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg)"
-    ]
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|lucide-react-native)"
+    ],
+    "moduleNameMapper": {
+      "^lucide-react-native/icons/(.*)$": "<rootDir>/node_modules/lucide-react-native/dist/cjs/icons/$1.js"
+    }
   },
   "allowScripts": {
     "@firebase/util@1.12.1": true,

@@ -1,4 +1,6 @@
 import React from 'react';
+import { Linking } from 'react-native';
+import { residentInvitationUrl } from '../src/navigation/residentInvitationLink';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import App from '../App';
@@ -118,10 +120,60 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
     process.env.EXPO_PUBLIC_AUTH_PROVIDER = originalEnv;
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
     (SecureStore as unknown as { __resetStore: () => void }).__resetStore();
+    await SecureStore.setItemAsync('pg_app_security_config_v1', JSON.stringify({ hasConfiguredLocalSecurity: true }));
     globalThis.fetch = jest.fn();
+  });
+
+  it('validates owner registration and sends the email only with phone verification', async () => {
+    const email = 'owner@example.com';
+    const fetchMock = jest.mocked(globalThis.fetch);
+    fetchMock.mockImplementation((url, init) => {
+      if (String(url).endsWith('/auth/otp/request')) {
+        return jsonFetchResponse({
+          challengeId: 'owner-signup-challenge',
+          phone: OWNER_USER.phone,
+          expiresInSeconds: 300,
+          resendCooldownSeconds: 30,
+        });
+      }
+      if (String(url).endsWith('/auth/otp/verify')) {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          phone: OWNER_USER.phone,
+          otp: '123456',
+          challengeId: 'owner-signup-challenge',
+          fullName: OWNER_USER.fullName,
+          registrationEmail: email,
+        });
+        return jsonFetchResponse({
+          user: { ...OWNER_USER, email }, newUser: true, accessToken: 'signup-access',
+          refreshToken: 'signup-refresh', tokenType: 'Bearer', expiresInMs: 3600000,
+        });
+      }
+      if (String(url).includes('/owners/dashboard')) return jsonFetchResponse(OWNER_DASHBOARD);
+      if (String(url).endsWith('/owners/me')) return jsonFetchResponse(OWNER_PROFILE);
+      return jsonFetchResponse({ items: [], totalPages: 0 });
+    });
+
+    const screen = render(<App />);
+    fireEvent.press(await screen.findByText('Sign up'));
+    fireEvent.changeText(screen.getByTestId('mobile-fullname-input'), OWNER_USER.fullName);
+    fireEvent.changeText(screen.getByTestId('mobile-phone-input'), '9800000001');
+    fireEvent.changeText(screen.getByTestId('registration-email-input'), 'bad email');
+    fireEvent.press(screen.getByTestId('send-otp-button'));
+    expect(await screen.findByText('Enter a valid email address.')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/auth/otp/request'), expect.anything());
+
+    fireEvent.changeText(screen.getByTestId('registration-email-input'), email);
+    fireEvent.press(screen.getByTestId('send-otp-button'));
+    expect(await screen.findByText('Resend OTP in 30s')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/auth/otp/verify'), expect.anything());
+
+    fireEvent.changeText(screen.getByTestId('otp-input'), '123456');
+    fireEvent.press(screen.getByTestId('verify-otp-button'));
+    expect(await screen.findByText('Mehta Residency Group')).toBeTruthy();
   });
 
   it('requests OTP with challengeId, verifies via POST /auth/otp/verify without client role, navigates Owner tabs, and logs out cleanly', async () => {
@@ -165,7 +217,7 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
         expect(headers?.Authorization).toBe('Bearer jwt-access-owner');
         return jsonFetchResponse(null, 200, 'Logged out successfully');
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonFetchResponse(OWNER_DASHBOARD);
       }
       if (url.endsWith('/owners/me')) {
@@ -198,7 +250,7 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
     expect(await SecureStore.getItemAsync('pg_management_verified_session_v1')).toContain('jwt-access-owner');
 
     // Navigate to Owner Profile tab and sign out
-    fireEvent.press(screen.getByText('Profile'));
+    fireEvent.press(screen.getByTestId('owner-tab-account'));
     const signOutBtn = await screen.findByText('Sign Out');
     fireEvent.press(signOutBtn);
 
@@ -211,8 +263,10 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
     expect(await SecureStore.getItemAsync('pg_management_verified_session_v1')).toBeNull();
   });
 
-  it('surfaces backend OTP error, submits challengeId on retry, navigates Resident tabs, and renders neutral login footer', async () => {
+  it('opens a Resident invitation link, retries OTP, and routes to the Resident portal', async () => {
     let verifyAttempt = 0;
+    const invite = 'PGI-invited-resident';
+    const initialUrl = jest.spyOn(Linking, 'getInitialURL').mockResolvedValueOnce(residentInvitationUrl(invite));
 
     (globalThis.fetch as jest.Mock).mockImplementation((url: string, init?: RequestInit) => {
       if (url.endsWith('/auth/otp/request')) {
@@ -227,6 +281,8 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
         verifyAttempt += 1;
         const sentBody = JSON.parse(String(init?.body ?? '{}'));
         expect(sentBody.challengeId).toBe('challenge-res-456');
+        expect(sentBody.inviteCode).toBe(invite);
+        expect(sentBody.role).toBeUndefined();
         if (sentBody.otp === '000000') {
           return jsonFetchResponse('Invalid verification code. 2 attempts remaining.', 400);
         }
@@ -253,9 +309,8 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
 
     const screen = render(<App />);
 
-    expect(
-      await screen.findByText('Protected by verified SMS OTP authentication and server-enforced JWT role security.')
-    ).toBeTruthy();
+    expect((await screen.findByTestId('mobile-invite-code-input')).props.value).toBe(invite);
+    initialUrl.mockRestore();
 
     const phoneInput = await screen.findByTestId('mobile-phone-input');
     fireEvent.changeText(phoneInput, '9811112222');
@@ -315,7 +370,7 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
           user: OWNER_USER,
         });
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         expect(headers?.Authorization).toBe('Bearer fresh-access-token');
         return jsonFetchResponse(OWNER_DASHBOARD);
       }

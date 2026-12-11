@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import * as SecureStore from 'expo-secure-store';
 import { AuthProvider } from '../src/context/AuthContext';
+import { SecurityProvider } from '../src/context/SecurityContext';
 import { PortalDataProvider } from '../src/context/PortalDataContext';
 import { OwnerNavigator, OwnerStackParamList } from '../src/navigation/OwnerNavigator';
 
@@ -37,7 +38,22 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
     );
   });
 
+  it('opens the property sheet when the owner has no properties', async () => {
+    globalThis.fetch = jest.fn((url: string) => {
+      if (url.endsWith('/auth/me')) return jsonResponse({ id: 'owner-1', fullName: 'Rohan Malhotra', phone: '+919800000001', role: 'OWNER', active: true });
+      return jsonResponse({ items: [], totalPages: 0 });
+    }) as unknown as typeof fetch;
+    const screen = render(<AuthProvider><PortalDataProvider><NavigationContainer><OwnerNavigator /></NavigationContainer></PortalDataProvider></AuthProvider>);
+    expect(await screen.findByText('GrihaSutra')).toBeTruthy();
+    fireEvent.press(screen.getByText('GrihaSutra'));
+    expect(await screen.findByText('No properties yet')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Close property selector'));
+    expect(screen.queryByText('No properties yet')).toBeNull();
+  });
+
   it('navigates to RoomsBeds from Properties and Residents, preserves Dashboard shortcut, and refreshes vacant beds upon return', async () => {
+    let holdAlphaRooms = false;
+    let finishAlphaRooms: ((response: Response) => void) | undefined;
     let createdBeds: Array<{
       id: string;
       ownerId: string;
@@ -78,7 +94,7 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
           active: true,
         });
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonResponse({
           totalProperties: 2,
           totalRooms: createdRooms.length,
@@ -107,6 +123,12 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
           businessName: 'Skyline Living PG',
           kycVerified: true,
         });
+      }
+      if (url.endsWith('/notifications')) {
+        return jsonResponse([{
+          id: 'notice-1', title: 'Rent review', body: 'A payment needs review.',
+          type: 'PAYMENT', read: false, createdAt: '2026-12-01T10:00:00Z',
+        }]);
       }
       if (url.includes('/properties/search')) {
         return jsonResponse({
@@ -175,6 +197,9 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
         return jsonResponse(createdBeds);
       }
       if (url.includes('/rooms/search')) {
+        if (holdAlphaRooms && url.includes('propertyId=prop-1')) {
+          return new Promise<Response>((resolve) => { finishAlphaRooms = resolve; });
+        }
         const match = url.match(/[?&]propertyId=([^&]+)/);
         const propFilter = match ? decodeURIComponent(match[1]) : null;
         const filtered = propFilter
@@ -269,29 +294,53 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
     const navigationRef = createNavigationContainerRef<OwnerStackParamList>();
     const screen = render(
       <AuthProvider>
-        <PortalDataProvider>
-          <NavigationContainer ref={navigationRef}>
-            <OwnerNavigator />
-          </NavigationContainer>
-        </PortalDataProvider>
+        <SecurityProvider isAuthenticated>
+          <PortalDataProvider>
+            <NavigationContainer ref={navigationRef}>
+              <OwnerNavigator />
+            </NavigationContainer>
+          </PortalDataProvider>
+        </SecurityProvider>
       </AuthProvider>
     );
 
     // 1. Dashboard shortcut still navigates to RoomsBeds
     expect(await screen.findByText('Skyline Living PG')).toBeTruthy();
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
+    expect(screen.getByText('R')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('owner-avatar'));
+    expect(await screen.findByText('Owner Account & Payment Setup')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('owner-tab-home'));
+    expect(await screen.findByTestId('owner-unread-badge')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('owner-notifications-button'));
+    expect(await screen.findByText('Rent review')).toBeTruthy();
+    fireEvent.press(screen.getByText('Close'));
     fireEvent.press(screen.getByText('Rooms & Beds'));
-    expect(await screen.findByText('Rooms & Beds (Floor-Wise)')).toBeTruthy();
+    expect(await screen.findByText('Rooms & beds')).toBeTruthy();
 
     await act(async () => {
       navigationRef.goBack();
     });
 
-    // 2. Properties tab -> tap "Rooms & Beds" on second property card (prop-2)
-    fireEvent.press(screen.getByText('Properties'));
+    fireEvent.press(screen.getByTestId('owner-menu-toggle'));
+    expect(screen.getByTestId('owner-menu-toggle').props.accessibilityState.expanded).toBe(true);
+    fireEvent.press(screen.getByTestId('owner-menu-toggle'));
+    expect(screen.getByTestId('owner-menu-toggle').props.accessibilityState.expanded).toBe(false);
+    fireEvent.press(screen.getByTestId('owner-menu-toggle'));
+    fireEvent.press(await screen.findByTestId('owner-menu-close'));
+    expect(screen.getByTestId('owner-menu-toggle').props.accessibilityState.expanded).toBe(false);
+    fireEvent.press(screen.getByTestId('owner-menu-toggle'));
+    fireEvent.press(await screen.findByTestId('owner-menu-backdrop', { includeHiddenElements: true }));
+    expect(screen.getByTestId('owner-menu-toggle').props.accessibilityState.expanded).toBe(false);
+
+    // 2. Properties drawer -> tap "Rooms & Beds" on second property card (prop-2)
+    fireEvent.press(screen.getByTestId('owner-menu-toggle'));
+    fireEvent.press(await screen.findByTestId('owner-menu-Properties'));
+    expect(screen.getByTestId('owner-menu-toggle').props.accessibilityState.expanded).toBe(false);
     expect(await screen.findByText('Beta Annex PG')).toBeTruthy();
     fireEvent.press(screen.getByTestId('property-rooms-beds-prop-2'));
 
-    expect(await screen.findByText('Rooms & Beds (Floor-Wise)')).toBeTruthy();
+    expect(await screen.findByText('Rooms & beds')).toBeTruthy();
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining('/rooms/search?propertyId=prop-2&page=0&size=12'),
@@ -303,8 +352,37 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
       navigationRef.goBack();
     });
 
+    fireEvent.press(screen.getByTestId('owner-tab-payments'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/payments/search?propertyId=prop-2'),
+      expect.anything()
+    ));
+    expect(screen.getByTestId('owner-property-trigger').props.accessibilityLabel).toContain('Beta Annex PG');
+
+    holdAlphaRooms = true;
+    fireEvent.press(screen.getByTestId('owner-property-trigger'));
+    fireEvent.press(await screen.findByTestId('owner-property-prop-1'));
+    await waitFor(() => expect(finishAlphaRooms).toBeDefined());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/owners/dashboard?propertyId=prop-1'),
+      expect.anything()
+    ));
+    expect(screen.getByTestId('owner-property-trigger').props.accessibilityLabel).toContain('Alpha PG');
+    fireEvent.press(screen.getByTestId('owner-property-trigger'));
+    fireEvent.press(await screen.findByTestId('owner-property-prop-2'));
+    await act(async () => {
+      finishAlphaRooms?.(await jsonResponse({
+        items: [{ id: 'stale-room', propertyId: 'prop-1', roomNumber: '999', floorNumber: 9, beds: [] }],
+        page: 0, totalPages: 1, totalElements: 1, hasNext: false,
+      }));
+    });
+    fireEvent.press(screen.getByTestId('owner-tab-rooms'));
+    expect(await screen.findByText('Rooms & beds')).toBeTruthy();
+    expect(screen.queryByText('Room 999 - Floor 9')).toBeNull();
+
     // 3. Residents tab -> no vacant beds -> shows "Add Rooms & Beds" and verified resident
-    fireEvent.press(screen.getByText('Residents'));
+    fireEvent.press(screen.getByTestId('owner-menu-toggle'));
+    fireEvent.press(await screen.findByTestId('owner-menu-Residents'));
     expect(await screen.findByText('Preethi Reddy')).toBeTruthy();
     expect(screen.getByText('KYC VERIFIED')).toBeTruthy();
     expect(screen.getByTestId('residents-add-rooms-beds-button')).toBeTruthy();
@@ -314,11 +392,11 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
     expect(screen.getByTestId('assign-bed-add-rooms-button')).toBeTruthy();
     fireEvent.press(screen.getByTestId('assign-bed-add-rooms-button'));
 
-    // 4. Create room + add vacant bed on RoomsBeds screen using selected property ID (prop-1)
-    expect(await screen.findByText('Rooms & Beds (Floor-Wise)')).toBeTruthy();
+    // 4. Create room + add vacant bed on RoomsBeds screen using the selected property (prop-2)
+    expect(await screen.findByText('Rooms & beds')).toBeTruthy();
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/rooms/search?propertyId=prop-1&page=0&size=12'),
+        expect.stringContaining('/rooms/search?propertyId=prop-2&page=0&size=12'),
         expect.anything()
       );
     });

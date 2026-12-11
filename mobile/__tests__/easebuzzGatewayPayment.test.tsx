@@ -458,7 +458,7 @@ describe('Easebuzz Payment Gateway & Slices Multi-Owner Integration', () => {
           active: true,
         });
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonResponse({
           totalProperties: 1,
           totalRooms: 4,

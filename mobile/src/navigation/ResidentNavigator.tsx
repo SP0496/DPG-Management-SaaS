@@ -49,8 +49,8 @@ const ResidentTabNavigator: React.FC = () => {
           paddingBottom: 6,
           paddingTop: 6,
         },
-        tabBarActiveTintColor: COLORS.tangerine,
-        tabBarInactiveTintColor: COLORS.navyBorder,
+        tabBarActiveTintColor: COLORS.iceBlue,
+        tabBarInactiveTintColor: 'rgba(253, 253, 255, 0.68)',
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
         tabBarIcon: ({ color, size }) => {
           const iconMap: Record<keyof ResidentTabParamList, keyof typeof Ionicons.glyphMap> = {

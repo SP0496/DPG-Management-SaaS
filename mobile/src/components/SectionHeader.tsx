@@ -16,9 +16,9 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
 }) => {
   return (
     <View style={styles.row}>
-      <Text style={TYPOGRAPHY.h2}>{title}</Text>
+      <Text accessibilityRole="header" style={[TYPOGRAPHY.h2, styles.title]}>{title}</Text>
       {actionLabel && onActionPress ? (
-        <Pressable onPress={onActionPress} hitSlop={8}>
+        <Pressable accessibilityRole="button" style={styles.actionButton} onPress={onActionPress}>
           <Text style={styles.action}>{actionLabel}</Text>
         </Pressable>
       ) : null}
@@ -32,10 +32,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: SPACING.xs,
+    gap: SPACING.md,
   },
+  title: { flex: 1, minWidth: 0 },
+  actionButton: { minHeight: 44, justifyContent: 'center', flexShrink: 1 },
   action: {
     fontSize: 13,
     fontWeight: '700',
+    textAlign: 'right',
     color: COLORS.tangerineHover,
   },
 });

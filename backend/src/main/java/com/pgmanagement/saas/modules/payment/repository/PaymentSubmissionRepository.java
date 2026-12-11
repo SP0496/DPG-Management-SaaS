@@ -35,4 +35,6 @@ public interface PaymentSubmissionRepository extends JpaRepository<PaymentSubmis
     List<PaymentSubmission> findAllByInvoiceIdOrderBySubmittedAtDesc(UUID invoiceId);
 
     long countByOwnerIdAndStatus(UUID ownerId, PaymentSubmissionStatus status);
+
+    long countByOwnerIdAndPropertyIdAndStatus(UUID ownerId, UUID propertyId, PaymentSubmissionStatus status);
 }

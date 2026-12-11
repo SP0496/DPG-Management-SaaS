@@ -47,8 +47,8 @@ export const AppScreen: React.FC<AppScreenProps> = ({
                 <RefreshControl
                   refreshing={refreshing}
                   onRefresh={onRefresh}
-                  tintColor={COLORS.tangerine}
-                  colors={[COLORS.tangerine]}
+                  tintColor={COLORS.midnightNavy}
+                  colors={[COLORS.midnightNavy]}
                 />
               ) : undefined
             }

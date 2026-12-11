@@ -32,7 +32,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
   const textColor =
     isDisabled
       ? COLORS.disabledText
-      : variant === 'secondary'
+      : variant === 'primary'
         ? COLORS.iceBlue
         : COLORS.midnightNavy;
 
@@ -79,16 +79,16 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   primary: {
-    backgroundColor: COLORS.tangerine,
-  },
-  primaryPressed: {
-    backgroundColor: COLORS.tangerineHover,
-  },
-  secondary: {
     backgroundColor: COLORS.midnightNavy,
   },
-  secondaryPressed: {
+  primaryPressed: {
     backgroundColor: COLORS.midnightNavyHover,
+  },
+  secondary: {
+    backgroundColor: COLORS.iceBlueShade,
+  },
+  secondaryPressed: {
+    backgroundColor: COLORS.navyBorder,
   },
   outline: {
     backgroundColor: COLORS.iceBlue,

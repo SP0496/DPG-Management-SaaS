@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pgmanagement.saas.modules.auth.firebase.FirebaseTokenDetails;
 import com.pgmanagement.saas.modules.auth.firebase.FirebaseTokenVerifier;
 import com.pgmanagement.saas.modules.users.entity.Role;
+import com.pgmanagement.saas.modules.users.entity.User;
+import com.pgmanagement.saas.modules.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -33,6 +36,9 @@ public abstract class AbstractIntegrationTest {
 
     @Autowired
     protected ObjectMapper objectMapper;
+
+    @Autowired
+    private UserRepository residentFixtures;
 
     @MockBean
     protected FirebaseTokenVerifier firebaseTokenVerifier;
@@ -74,6 +80,32 @@ public abstract class AbstractIntegrationTest {
                 data.path("user").path("phone").asText(),
                 data.path("newUser").asBoolean()
         );
+    }
+
+    protected AuthSession authenticateEstablishedResident(String uid, String phone, String fullName) throws Exception {
+        seedEstablishedResident(phone, fullName);
+        return authenticateWithFirebase(uid, phone, fullName, null, null);
+    }
+
+    protected void seedEstablishedResident(String phone, String fullName) {
+        User resident = residentFixtures.findByPhone(phone).orElseGet(() -> User.builder()
+                .phone(phone)
+                .fullName(fullName == null ? "Resident" : fullName)
+                .role(Role.RESIDENT)
+                .active(true)
+                .accountNonLocked(true)
+                .build());
+        resident.setLastLoginAt(Instant.now());
+        residentFixtures.save(resident);
+    }
+
+    protected String createResidentInvitation(AuthSession owner, String residentProfileId) throws Exception {
+        return extractData(mockMvc.perform(post("/residents/" + residentProfileId + "/invitations")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isCreated())
+                .andReturn()).path("inviteCode").asText();
     }
 
     protected AuthSession authenticateAllowlistedOwnerOne() throws Exception {

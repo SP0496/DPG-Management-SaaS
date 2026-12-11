@@ -91,8 +91,8 @@ class AutomatedNotificationAndDashboardIntegrationTest extends AbstractIntegrati
         String booking1Id = createBooking(owner1, res1.path("userId").asText(), bed1Id, 10000);
         String booking2Id = createBooking(owner1, res2.path("userId").asText(), bed2Id, 10000);
 
-        AuthSession res1Session = authenticateWithFirebase("uid-asha", "+919844000001", null, null, null);
-        AuthSession res2Session = authenticateWithFirebase("uid-bala", "+919844000002", null, null, null);
+        AuthSession res1Session = authenticateEstablishedResident("uid-asha", "+919844000001", null);
+        AuthSession res2Session = authenticateEstablishedResident("uid-bala", "+919844000002", null);
 
         // Resident 2 disables due reminders via preferences API
         mockMvc.perform(put("/notifications/preferences")
@@ -171,8 +171,8 @@ class AutomatedNotificationAndDashboardIntegrationTest extends AbstractIntegrati
         String b2 = createBooking(owner1, res2.path("userId").asText(), bed2Id, 11000);
         String b3 = createBooking(owner1, res3.path("userId").asText(), bed3Id, 11000);
 
-        AuthSession s1 = authenticateWithFirebase("uid-divya", "+919844000011", null, null, null);
-        AuthSession s2 = authenticateWithFirebase("uid-karan", "+919844000012", null, null, null);
+        AuthSession s1 = authenticateEstablishedResident("uid-divya", "+919844000011", null);
+        AuthSession s2 = authenticateEstablishedResident("uid-karan", "+919844000012", null);
 
         LocalDate today = LocalDate.now(INDIA_ZONE);
         LocalDate upcomingDue = today.plusDays(12);
@@ -348,7 +348,7 @@ class AutomatedNotificationAndDashboardIntegrationTest extends AbstractIntegrati
         String bed1 = addBed(owner1, room1, "101-A");
         JsonNode res1 = onboardResident(owner1, "+919844000081", "Tenant One");
         createBooking(owner1, res1.path("userId").asText(), bed1, 10000);
-        AuthSession res1Session = authenticateWithFirebase("uid-t1", "+919844000081", null, null, null);
+        AuthSession res1Session = authenticateEstablishedResident("uid-t1", "+919844000081", null);
 
         String prop2 = createProperty(owner2, "Telemetry PG 2", "Pune", 1, 2, 0);
         String room2 = createRoom(owner2, prop2, "201", 2, "SINGLE", 9000);

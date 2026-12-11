@@ -68,6 +68,7 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
     jest.clearAllMocks();
     Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
     (SecureStore as unknown as { __resetStore: () => void }).__resetStore();
+    await SecureStore.setItemAsync('pg_app_security_config_v1', JSON.stringify({ hasConfiguredLocalSecurity: true }));
     await seedOwnerSession();
   });
 
@@ -92,7 +93,7 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
           active: true,
         });
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonResponse({
           totalProperties: 2,
           totalRooms: 10,
@@ -370,7 +371,8 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
     });
 
     // 5. RentManagementScreen: PAID invoice has PDF actions; ISSUED unpaid invoice does NOT
-    fireEvent.press(screen.getByText('Rent'));
+    fireEvent.press(screen.getByTestId('owner-tab-payments'));
+    fireEvent.press(await screen.findByText('Rent & dues'));
     expect(await screen.findByText('INV-2026-UNPAID9')).toBeTruthy();
     expect(screen.queryByTestId('owner-invoice-pdf-inv-unpaid-9')).toBeNull();
     expect(screen.queryByTestId('owner-invoice-view-pdf-inv-unpaid-9')).toBeNull();
@@ -378,7 +380,7 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
     expect(screen.getByTestId('owner-invoice-view-pdf-inv-paid-1')).toBeTruthy();
 
     // 6. OwnerProfileScreen: Automated Notification Preferences switch persists via PUT /notifications/preferences
-    fireEvent.press(screen.getByText('Profile'));
+    fireEvent.press(screen.getByTestId('owner-tab-account'));
     const excSwitch = await screen.findByTestId('pref-owner-exceptions-switch');
     fireEvent(excSwitch, 'valueChange', false);
     await waitFor(() => {
@@ -398,7 +400,7 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
           active: true,
         });
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonResponse({
           totalProperties: 0,
           totalRooms: 0,
@@ -465,7 +467,7 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
           active: true,
         });
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         if (failDashboard) {
           return errorResponse('Owner telemetry temporarily unavailable', 503);
         }

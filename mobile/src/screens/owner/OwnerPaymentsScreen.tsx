@@ -1,3 +1,6 @@
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { useNavigation } from '@react-navigation/native';
+import type { OwnerTabParamList } from '../../navigation/OwnerNavigator';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AppButton } from '../../components/AppButton';
@@ -23,8 +26,8 @@ import {
 } from '../../utils/pdfDownloader';
 
 export const OwnerPaymentsScreen: React.FC = () => {
+  const navigation = useNavigation<BottomTabNavigationProp<OwnerTabParamList>>();
   const {
-    properties,
     invoices,
     payments,
     paymentsMeta,
@@ -32,6 +35,7 @@ export const OwnerPaymentsScreen: React.FC = () => {
     gatewayOrders,
     rentLedger,
     loading,
+    dashboardStats,
     refreshing,
     mutating,
     error,
@@ -62,7 +66,6 @@ export const OwnerPaymentsScreen: React.FC = () => {
   const [refundReason, setRefundReason] = useState('');
 
   // Rent payment ledger filters
-  const [ledgerPropertyId, setLedgerPropertyId] = useState<string>('ALL');
   const [ledgerFloor, setLedgerFloor] = useState('');
   const [ledgerRoom, setLedgerRoom] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
@@ -119,7 +122,6 @@ export const OwnerPaymentsScreen: React.FC = () => {
   const handleApplyLedgerFilters = async () => {
     const floorNum = ledgerFloor.trim() ? Number(ledgerFloor.trim()) : undefined;
     await fetchRentLedger({
-      propertyId: ledgerPropertyId === 'ALL' ? undefined : ledgerPropertyId,
       floorNumber: Number.isFinite(floorNum) ? floorNum : undefined,
       roomNumber: ledgerRoom.trim() || undefined,
       search: ledgerSearch.trim() || undefined,
@@ -204,6 +206,15 @@ export const OwnerPaymentsScreen: React.FC = () => {
 
   return (
     <AppScreen refreshing={refreshing} onRefresh={refreshAll}>
+      <SectionHeader title="Payments" actionLabel="Rent & dues"
+        onActionPress={() => navigation.navigate('RentManagement')} />
+      {dashboardStats ? (
+        <AppCard style={{ gap: 8 }}>
+          <Text style={TYPOGRAPHY.h3}>Rent summary</Text>
+          <Text style={TYPOGRAPHY.body}>Collected this month  {formatINR(dashboardStats.collectedThisMonth)}</Text>
+          <Text style={TYPOGRAPHY.body}>Outstanding  {formatINR(dashboardStats.pendingRentTotal)}</Text>
+        </AppCard>
+      ) : null}
       <SectionHeader
         title="Pending Bank Verification Queue"
         actionLabel={pendingSubmissions.length > 0 ? `${pendingSubmissions.length} Pending` : undefined}
@@ -221,6 +232,7 @@ export const OwnerPaymentsScreen: React.FC = () => {
         actionLabel="Sync & Reconcile"
         onActionPress={handleReconcileGateway}
       />
+      <Text style={TYPOGRAPHY.caption}>Reconciliation covers all your properties.</Text>
 
       {gatewayOrders.length === 0 ? (
         <EmptyState
@@ -450,14 +462,6 @@ export const OwnerPaymentsScreen: React.FC = () => {
       ) : null}
 
       <AppCard style={styles.card}>
-        <FilterChips
-          options={[
-            { value: 'ALL', label: 'All Properties' },
-            ...properties.map((p) => ({ value: p.id, label: p.name })),
-          ]}
-          selectedValue={ledgerPropertyId}
-          onSelect={setLedgerPropertyId}
-        />
         <FilterChips
           options={[
             { value: 'ALL', label: 'All Statuses' },

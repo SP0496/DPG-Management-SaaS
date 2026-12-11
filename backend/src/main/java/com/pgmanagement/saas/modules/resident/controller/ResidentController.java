@@ -96,12 +96,14 @@ public class ResidentController {
     @PreAuthorize("hasRole('OWNER')")
     @Operation(summary = "Search and paginate residents managed by the authenticated owner")
     public ResponseEntity<ApiResponse<PagedResponse<ResidentProfileResponse>>> searchOwnerResidents(
+            @RequestParam(required = false) UUID propertyId,
+            @RequestParam(defaultValue = "false") boolean unassignedOnly,
             @RequestParam(required = false) Boolean kycVerified,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         PagedResponse<ResidentProfileResponse> result = residentService.searchResidentsByOwner(
-                TenantContext.currentUserId(), kycVerified, search, page, size);
+                TenantContext.currentUserId(), propertyId, unassignedOnly, kycVerified, search, page, size);
         return ResponseEntity.ok(ApiResponse.success(result));
     }
 

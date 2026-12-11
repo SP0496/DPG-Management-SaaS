@@ -99,8 +99,8 @@ class PaymentDocumentIntegrationTest extends AbstractIntegrationTest {
         createBooking(owner1, res1.path("userId").asText(), bed1Id, 10000);
         createBooking(owner1, res2.path("userId").asText(), bed2Id, 10000);
 
-        AuthSession res1Session = authenticateWithFirebase("uid-meera", "+919855000001", null, null, null);
-        AuthSession res2Session = authenticateWithFirebase("uid-kabir", "+919855000002", null, null, null);
+        AuthSession res1Session = authenticateEstablishedResident("uid-meera", "+919855000001", null);
+        AuthSession res2Session = authenticateEstablishedResident("uid-kabir", "+919855000002", null);
 
         LocalDate billingMonth = LocalDate.now().withDayOfMonth(1);
         MvcResult genRes = mockMvc.perform(post("/invoices/generate-monthly")
@@ -324,7 +324,7 @@ class PaymentDocumentIntegrationTest extends AbstractIntegrationTest {
         String bedId = addBed(owner1, roomId, "501-A");
         JsonNode res = onboardResident(owner1, "+919855000099", "Sanjay Rao");
         createBooking(owner1, res.path("userId").asText(), bedId, 8000);
-        AuthSession resSession = authenticateWithFirebase("uid-sanjay", "+919855000099", null, null, null);
+        AuthSession resSession = authenticateEstablishedResident("uid-sanjay", "+919855000099", null);
 
         MvcResult genRes = mockMvc.perform(post("/invoices/generate-monthly")
                         .header("Authorization", "Bearer " + owner1.accessToken())

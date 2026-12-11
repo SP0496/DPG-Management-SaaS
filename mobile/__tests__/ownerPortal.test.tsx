@@ -17,6 +17,7 @@ describe('Complete Owner Portal Integration Flows', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     (SecureStore as unknown as { __resetStore: () => void }).__resetStore();
+    await SecureStore.setItemAsync('pg_app_security_config_v1', JSON.stringify({ hasConfiguredLocalSecurity: true }));
     await SecureStore.setItemAsync(
       'pg_management_verified_session_v1',
       JSON.stringify({
@@ -48,7 +49,7 @@ describe('Complete Owner Portal Integration Flows', () => {
           active: true,
         });
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonResponse({
           totalProperties: 1,
           totalRooms: 1,
@@ -270,7 +271,7 @@ describe('Complete Owner Portal Integration Flows', () => {
 
     // 2. Navigate to Properties via Quick Action & create property
     fireEvent.press(screen.getByText('Add Property'));
-    expect(await screen.findByText('Skyline Towers')).toBeTruthy();
+    expect(await screen.findByTestId('property-rooms-beds-prop-1')).toBeTruthy();
     fireEvent.press(screen.getByText('Add PG'));
     fireEvent.changeText(screen.getByTestId('property-name-input'), 'Emerald Mens PG');
     fireEvent.changeText(screen.getByTestId('property-address-input'), 'HSR Sector 2');
@@ -283,13 +284,15 @@ describe('Complete Owner Portal Integration Flows', () => {
     });
 
     // 3. Residents Tab -> Generate Secure Invite
-    fireEvent.press(screen.getByText('Residents'));
+    fireEvent.press(screen.getByTestId('owner-menu-toggle'));
+    fireEvent.press(await screen.findByTestId('owner-menu-Residents'));
     expect(await screen.findByText('Kiran Nair')).toBeTruthy();
     fireEvent.press(screen.getByText('Invite Code'));
     expect(await screen.findByText('PG-INVITE-9988')).toBeTruthy();
 
     // 4. Rent Tab -> Monthly Batch Run
-    fireEvent.press(screen.getByText('Rent'));
+    fireEvent.press(screen.getByTestId('owner-tab-payments'));
+    fireEvent.press(await screen.findByText('Rent & dues'));
     expect(await screen.findByText('INV-OVERDUE-1')).toBeTruthy();
     fireEvent.press(screen.getByText('Generate Monthly'));
     fireEvent.press(screen.getByTestId('run-batch-invoices-button'));

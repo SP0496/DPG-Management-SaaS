@@ -29,6 +29,7 @@ import { AuthSessionData, AuthUser } from '../types/domain';
 import { isValidIndianMobile, isValidOtp } from '../utils/validation';
 
 interface RequestOtpParams {
+  registrationEmail?: string;
   phone: string;
   fullName?: string;
   inviteCode?: string;
@@ -76,6 +77,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [isBootstrapping, setIsBootstrapping] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [pendingPhone, setPendingPhone] = useState<string | null>(null);
+  const [pendingRegistrationEmail, setPendingRegistrationEmail] = useState<string>();
   const [pendingFullName, setPendingFullName] = useState<string | undefined>(undefined);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | undefined>(undefined);
   const [resendCooldown, setResendCooldown] = useState<number>(0);
@@ -95,6 +97,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setUser(null);
     setPendingPhone(null);
     setPendingFullName(undefined);
+          setPendingRegistrationEmail(undefined);
     setPendingInviteCode(undefined);
     setIsNewUserSession(false);
     await clearStoredAuthSession();
@@ -188,7 +191,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
   const requestOtp = useCallback(
-    async ({ phone, fullName, inviteCode }: RequestOtpParams): Promise<boolean> => {
+    async ({ phone, fullName, inviteCode, registrationEmail }: RequestOtpParams): Promise<boolean> => {
       const digits = phone.replace(/\D/g, '');
       if (!isValidIndianMobile(digits)) {
         setAuthError('Enter a valid 10-digit Indian mobile number starting with 6-9.');
@@ -208,6 +211,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           });
           challengeIdRef.current = res.challengeId;
           setPendingPhone(digits);
+          setPendingRegistrationEmail(registrationEmail);
           setPendingFullName(fullName?.trim() ? fullName.trim() : undefined);
           setPendingInviteCode(inviteCode?.trim() ? inviteCode.trim() : undefined);
           setResendCooldown(res.resendCooldownSeconds ?? RESEND_COUNTDOWN_SECONDS);
@@ -225,6 +229,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const confirmation = await sendFirebasePhoneOtp(digits, false);
         confirmationRef.current = confirmation;
         setPendingPhone(digits);
+          setPendingRegistrationEmail(registrationEmail);
         setPendingFullName(fullName?.trim() ? fullName.trim() : undefined);
         setPendingInviteCode(inviteCode?.trim() ? inviteCode.trim() : undefined);
         setResendCooldown(RESEND_COUNTDOWN_SECONDS);
@@ -286,6 +291,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const verifyOtp = useCallback(
     async (otp: string): Promise<boolean> => {
+      const persistVerifiedSession = async (session: AuthSessionData) => {
+        if (pendingRegistrationEmail && session.user.role !== 'OWNER') {
+          throw new Error('Owner registration did not return an Owner account. Contact support before trying again.');
+        }
+        if (pendingInviteCode && session.user.role !== 'RESIDENT') {
+          throw new Error('This invitation requires a Resident account.');
+        }
+        await persistSession(session);
+      };
       const normalizedOtp = otp.trim();
       if (!isValidOtp(normalizedOtp)) {
         setAuthError('Enter the 6-digit verification code sent via SMS.');
@@ -308,12 +322,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             otp: normalizedOtp,
             challengeId: challengeIdRef.current ?? undefined,
             fullName: pendingFullName,
+            ...(pendingRegistrationEmail ? { registrationEmail: pendingRegistrationEmail } : {}),
             inviteCode: pendingInviteCode,
           });
-          await persistSession(session);
+          await persistVerifiedSession(session);
           challengeIdRef.current = null;
           setPendingPhone(null);
           setPendingFullName(undefined);
+          setPendingRegistrationEmail(undefined);
           setPendingInviteCode(undefined);
           return true;
         } catch (error) {
@@ -333,12 +349,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const session = await verifyFirebaseTokenWithBackend({
           firebaseIdToken,
           fullName: pendingFullName,
+            ...(pendingRegistrationEmail ? { registrationEmail: pendingRegistrationEmail } : {}),
           inviteCode: pendingInviteCode,
         });
-        await persistSession(session);
+        await persistVerifiedSession(session);
         confirmationRef.current = null;
         setPendingPhone(null);
         setPendingFullName(undefined);
+          setPendingRegistrationEmail(undefined);
         setPendingInviteCode(undefined);
         return true;
       } catch (error) {
@@ -350,7 +368,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setIsSubmitting(false);
       }
     },
-    [pendingFullName, pendingInviteCode, pendingPhone, persistSession]
+    [pendingFullName, pendingInviteCode, pendingPhone, pendingRegistrationEmail, persistSession]
   );
 
   const updateAccountFullName = useCallback(async (fullName: string): Promise<AuthUser> => {

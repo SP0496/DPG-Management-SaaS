@@ -60,7 +60,7 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void ignoresClientSuppliedRoleAndHeadersAndAssignsResidentByDefault() throws Exception {
+    void rejectsPublicRegistrationEvenWithClientSuppliedOwnerRole() throws Exception {
         when(firebaseTokenVerifier.verifyIdToken("resident-claimless-token"))
                 .thenReturn(new FirebaseTokenDetails(
                         "uid-spoof-attempt",
@@ -78,15 +78,43 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
                                 "role", "OWNER",
                                 "fullName", "Attempting Elevation"
                         ))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.user.role", is("RESIDENT")))
-                .andExpect(jsonPath("$.data.user.phone", is("+919822334455")));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.data.accessToken").doesNotExist());
+    }
+
+    @Test
+    void firstResidentSignInRequiresTheOwnersInvitationAndLaterSignInsDoNot() throws Exception {
+        AuthSession owner = authenticateAllowlistedOwnerOne();
+        String phone = "+919822334466";
+        var profile = mockMvc.perform(post("/residents")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("phone", phone, "fullName", "Invited Resident"))))
+                .andExpect(status().isCreated()).andReturn();
+        String invitation = createResidentInvitation(owner, extractId(profile));
+        String residentId = extractData(profile).path("userId").asText();
+
+        when(firebaseTokenVerifier.verifyIdToken("first-sign-in"))
+                .thenReturn(new FirebaseTokenDetails("uid-invited", phone, null, null, null));
+        mockMvc.perform(post("/auth/firebase/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"firebaseIdToken\":\"first-sign-in\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/auth/firebase/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "firebaseIdToken", "first-sign-in", "inviteCode", "PGI-invalid"))))
+                .andExpect(status().isBadRequest());
+
+        AuthSession activated = authenticateWithFirebase("uid-invited", phone, null, null, invitation);
+        org.junit.jupiter.api.Assertions.assertEquals("RESIDENT", activated.role());
+        org.junit.jupiter.api.Assertions.assertEquals(residentId, activated.userId());
+        org.junit.jupiter.api.Assertions.assertEquals(residentId, authenticateWithFirebase("uid-invited", phone, null, null, null).userId());
     }
 
     @Test
     void residentCannotAccessOwnerEndpointsAndOwnerCannotAccessResidentSelfEndpoints() throws Exception {
-        AuthSession resident = authenticateWithFirebase(
-                "uid-sec-res", "+919811223344", "Resident User", null, null);
+        AuthSession resident = authenticateEstablishedResident("uid-sec-res", "+919811223344", "Resident User");
         AuthSession owner = authenticateAllowlistedOwnerOne();
 
         mockMvc.perform(get("/auth/me")
@@ -157,7 +185,7 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void firebaseIdentityMismatchForExistingPhoneIsRejected() throws Exception {
-        authenticateWithFirebase("uid-first", "+919833445566", "Original User", Role.RESIDENT, null);
+        authenticateEstablishedResident("uid-first", "+919833445566", "Original User");
 
         when(firebaseTokenVerifier.verifyIdToken("hijack-token"))
                 .thenReturn(new FirebaseTokenDetails(
@@ -172,8 +200,7 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void refreshTokenRotationLogoutRevocationAndInvalidBearerJwtEnforced() throws Exception {
-        AuthSession resident = authenticateWithFirebase(
-                "uid-sec-refresh", "+919844556677", "Refresh User", null, null);
+        AuthSession resident = authenticateEstablishedResident("uid-sec-refresh", "+919844556677", "Refresh User");
 
         mockMvc.perform(get("/auth/me")
                         .header("Authorization", "Bearer tampered.jwt.token"))

@@ -22,6 +22,7 @@ export async function verifyBackendOtpWithServer(params: {
   otp: string;
   challengeId?: string;
   fullName?: string;
+  registrationEmail?: string;
   inviteCode?: string;
 }): Promise<AuthSessionData> {
   return apiRequest<AuthSessionData>('/auth/otp/verify', {
@@ -31,6 +32,7 @@ export async function verifyBackendOtpWithServer(params: {
       phone: params.phone,
       otp: params.otp,
       ...(params.challengeId?.trim() ? { challengeId: params.challengeId.trim() } : {}),
+      ...(params.registrationEmail ? { registrationEmail: params.registrationEmail } : {}),
       ...(params.fullName?.trim() ? { fullName: params.fullName.trim() } : {}),
       ...(params.inviteCode?.trim() ? { inviteCode: params.inviteCode.trim() } : {}),
     },
@@ -40,6 +42,7 @@ export async function verifyBackendOtpWithServer(params: {
 export async function verifyFirebaseTokenWithBackend(params: {
   firebaseIdToken: string;
   fullName?: string;
+  registrationEmail?: string;
   inviteCode?: string;
 }): Promise<AuthSessionData> {
   return apiRequest<AuthSessionData>('/auth/firebase/verify', {
@@ -47,6 +50,7 @@ export async function verifyFirebaseTokenWithBackend(params: {
     skipAuth: true,
     body: {
       firebaseIdToken: params.firebaseIdToken,
+      ...(params.registrationEmail ? { registrationEmail: params.registrationEmail } : {}),
       ...(params.fullName?.trim() ? { fullName: params.fullName.trim() } : {}),
       ...(params.inviteCode?.trim() ? { inviteCode: params.inviteCode.trim() } : {}),
     },

@@ -112,14 +112,15 @@ export const OwnerProfileScreen: React.FC = () => {
 
       <AppCard highlighted style={styles.card}>
         <View style={styles.rowBetween}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={TYPOGRAPHY.h2}>{user?.fullName || 'PG Owner'}</Text>
             <Text style={TYPOGRAPHY.caption}>{user?.phone || 'Phone verified'}</Text>
+            {user?.email ? <Text style={TYPOGRAPHY.caption}>{user.email}</Text> : null}
           </View>
           <StatusBadge label="OWNER" tone="accent" />
         </View>
         <Text style={TYPOGRAPHY.caption}>
-          KYC Status: {ownerProfile?.kycVerified ? 'VERIFIED' : 'PENDING'} | Collection Mode: DIRECT OWNER UPI & BANK
+          KYC {ownerProfile?.kycVerified ? 'verified' : 'pending'} · Direct UPI and bank collection
         </Text>
       </AppCard>
 

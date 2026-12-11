@@ -38,6 +38,7 @@ class OtpAuthenticationIntegrationTest extends AbstractIntegrationTest {
     private static final List<String> TEST_PHONES = List.of(
             "+919876500001",
             "+919800000001",
+            "+919800000003",
             "+919877665544",
             "+919877665599",
             "+919866554433",
@@ -86,8 +87,43 @@ class OtpAuthenticationIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void registersApprovedOwnerEmailOnlyAfterPhoneVerification() throws Exception {
+        String phone = "+919800000003";
+        String email = "new-owner@example.com";
+        var request = mockMvc.perform(post("/auth/otp/request")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("phone", phone))))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(userRepository.findByPhone(phone)).isEmpty();
+        assertThat(userRepository.findByEmailIgnoreCase(email)).isEmpty();
+
+        mockMvc.perform(post("/auth/otp/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "phone", phone,
+                                "challengeId", extractData(request).path("challengeId").asText(),
+                                "otp", mockSmsProvider.getLastSentOtp(phone),
+                                "fullName", "New Owner",
+                                "registrationEmail", email))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.role", is("OWNER")))
+                .andExpect(jsonPath("$.data.user.email", is(email)))
+                .andExpect(jsonPath("$.data.newUser", is(true)));
+        assertThat(userRepository.findByEmailIgnoreCase(email)).isPresent();
+    }
+
+    @Test
     void completeBackendOtpAuthenticationLifecycleAndImmediateLogoutRevocation() throws Exception {
         String residentPhone = "+919876500001";
+        AuthSession owner = authenticateAllowlistedOwnerOne();
+        String profileId = extractId(mockMvc.perform(post("/residents")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("phone", residentPhone, "fullName", "Aarav Sharma"))))
+                .andExpect(status().isCreated()).andReturn());
+        String invitation = createResidentInvitation(owner, profileId);
+        assertThat(userRepository.findByPhone(residentPhone).orElseThrow().getLastLoginAt()).isNull();
 
         // 1. Request OTP
         OtpRequestDto requestDto = OtpRequestDto.builder()
@@ -123,12 +159,13 @@ class OtpAuthenticationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success", is(false)));
 
-        // 3. Verify with correct OTP -> New Resident account provisioned
+        // 3. Verify the invitation and OTP for the owner-provisioned account
         OtpVerifyDto validVerifyDto = OtpVerifyDto.builder()
                 .phone(residentPhone)
                 .otp(sentOtp)
                 .challengeId(challengeId)
                 .fullName("Aarav Sharma")
+                .inviteCode(invitation)
                 .build();
 
         MvcResult verifyResult = mockMvc.perform(post("/auth/otp/verify")
@@ -139,7 +176,7 @@ class OtpAuthenticationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.user.role", is("RESIDENT")))
                 .andExpect(jsonPath("$.data.user.phone", is(residentPhone)))
                 .andExpect(jsonPath("$.data.user.fullName", is("Aarav Sharma")))
-                .andExpect(jsonPath("$.data.newUser", is(true)))
+                .andExpect(jsonPath("$.data.newUser", is(false)))
                 .andReturn();
 
         JsonNode authData = extractData(verifyResult);
@@ -298,8 +335,8 @@ class OtpAuthenticationIntegrationTest extends AbstractIntegrationTest {
 
         // 2. Seed existing Firebase-created Resident, Booking, Invoice, and Payment
         String residentPhone = "+919877665544";
-        AuthSession firebaseResident = authenticateWithFirebase(
-                "uid-existing-res-1", residentPhone, "Meera Nair", null, null);
+        AuthSession firebaseResident = authenticateEstablishedResident(
+                "uid-existing-res-1", residentPhone, "Meera Nair");
         String originalResidentId = firebaseResident.userId();
         String originalResidentProfileId = residentProfileRepository.findByUserId(UUID.fromString(originalResidentId))
                 .orElseThrow().getId().toString();
@@ -464,7 +501,7 @@ class OtpAuthenticationIntegrationTest extends AbstractIntegrationTest {
     @Test
     void disabledAndLockedAccounts_cannotAuthenticateViaBackendOtp() throws Exception {
         String disabledPhone = "+919866554433";
-        authenticateWithFirebase("uid-disabled-user", disabledPhone, "Disabled User", null, null);
+        authenticateEstablishedResident("uid-disabled-user", disabledPhone, "Disabled User");
         User disabledUser = userRepository.findByPhone(disabledPhone).orElseThrow();
         disabledUser.setActive(false);
         userRepository.save(disabledUser);
@@ -486,7 +523,7 @@ class OtpAuthenticationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.success", is(false)));
 
         String lockedPhone = "+919866554422";
-        authenticateWithFirebase("uid-locked-user", lockedPhone, "Locked User", null, null);
+        authenticateEstablishedResident("uid-locked-user", lockedPhone, "Locked User");
         User lockedUser = userRepository.findByPhone(lockedPhone).orElseThrow();
         lockedUser.setAccountNonLocked(false);
         userRepository.save(lockedUser);

@@ -399,10 +399,17 @@ public class GatewayPaymentService {
 
     @Transactional(readOnly = true)
     public List<PaymentOrderResponse> listOrders(UUID userId, Role role) {
+        return listOrders(userId, role, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentOrderResponse> listOrders(UUID userId, Role role, UUID propertyId) {
         List<PaymentOrder> orders = role == Role.OWNER
                 ? orderRepository.findAllByOwnerIdOrderByCreatedAtDesc(userId)
                 : orderRepository.findAllByResidentIdOrderByCreatedAtDesc(userId);
-        return orders.stream().map(this::mapOrder).toList();
+        return orders.stream()
+                .filter(item -> propertyId == null || role != Role.OWNER || propertyId.equals(item.getPropertyId()))
+                .map(this::mapOrder).toList();
     }
 
     @Transactional

@@ -113,7 +113,7 @@ class AutomatedRentBillingIntegrationTest extends AbstractIntegrationTest {
         assertFalse(billingJobRunRepository.findTop20ByOrderByStartedAtDesc().isEmpty());
 
         // Defer amount changes until Easebuzz confirms the checkout expired.
-        AuthSession res1Session = authenticateWithFirebase("uid-preethi-auto", "+919866000001", null, null, null);
+        AuthSession res1Session = authenticateEstablishedResident("uid-preethi-auto", "+919866000001", null);
         when(easebuzzHttpClient.postForm(contains("/payment/initiateLink"), anyMap()))
                 .thenReturn("{\"status\":1,\"data\":\"EBZ_TEST_LATEFEE\"}");
 

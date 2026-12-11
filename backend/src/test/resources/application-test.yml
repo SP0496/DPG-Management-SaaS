@@ -21,7 +21,7 @@ app:
     rate-limit:
       auth-per-minute: 500
       general-per-minute: 5000
-    owner-phones: "+919800000001,+919800000002"
+    owner-phones: "+919800000001,+919800000002,+919800000003"
   sms:
     provider: mock
     otp-hmac-secret: "test-only-dedicated-otp-hmac-secret-minimum-32-bytes!!"
@@ -34,7 +34,7 @@ app:
     hourly-phone-limit: 10
   firebase:
     enabled: false
-    owner-phones: "+919800000001,+919800000002"
+    owner-phones: "+919800000001,+919800000002,+919800000003"
   payment:
     provider: EASEBUZZ
     public-callback-base-url: "http://localhost:8080/api/v1"

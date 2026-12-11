@@ -6,6 +6,7 @@ import { RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 interface AppInputProps extends TextInputProps {
   label: string;
+  hideLabel?: boolean;
   error?: string;
   prefixText?: string;
   iconName?: keyof typeof Ionicons.glyphMap;
@@ -13,6 +14,7 @@ interface AppInputProps extends TextInputProps {
 
 export const AppInput: React.FC<AppInputProps> = ({
   label,
+  hideLabel,
   error,
   prefixText,
   iconName,
@@ -25,7 +27,7 @@ export const AppInput: React.FC<AppInputProps> = ({
 
   return (
     <View style={styles.container}>
-      <Text style={TYPOGRAPHY.label}>{label}</Text>
+      {!hideLabel ? <Text style={TYPOGRAPHY.label}>{label}</Text> : null}
       <View
         style={[
           styles.inputWrapper,
@@ -47,6 +49,7 @@ export const AppInput: React.FC<AppInputProps> = ({
           </View>
         )}
         <TextInput
+          accessibilityLabel={label}
           placeholderTextColor={COLORS.midnightNavyMuted}
           style={[styles.input, style]}
           onFocus={(e) => {
@@ -85,7 +88,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
   },
   focusedBorder: {
-    borderColor: COLORS.tangerine,
+    borderColor: COLORS.midnightNavy,
   },
   errorBorder: {
     borderColor: COLORS.tangerineHover,

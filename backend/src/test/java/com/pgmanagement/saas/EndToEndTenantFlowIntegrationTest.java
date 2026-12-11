@@ -93,7 +93,8 @@ class EndToEndTenantFlowIntegrationTest extends AbstractIntegrationTest {
 
         // Resident signs in via Firebase OTP using +919811112222 -> matches pre-onboarded account cleanly
         AuthSession resident = authenticateWithFirebase(
-                "uid-aarav", "+919811112222", null, null, null);
+                "uid-aarav", "+919811112222", null, null,
+                createResidentInvitation(ownerOne, extractId(residentResp)));
 
         mockMvc.perform(get("/residents/me/room")
                         .header("Authorization", "Bearer " + resident.accessToken()))

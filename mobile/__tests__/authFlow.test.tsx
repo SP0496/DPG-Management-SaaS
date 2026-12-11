@@ -71,7 +71,7 @@ describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
           },
         });
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonFetchResponse({
           totalProperties: 2,
           totalRooms: 8,

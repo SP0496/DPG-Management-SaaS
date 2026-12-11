@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Share, StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { AppInput } from '../../components/AppInput';
@@ -12,8 +12,9 @@ import { FilterChips } from '../../components/FilterChips';
 import { LoadingView } from '../../components/LoadingView';
 import { SectionHeader } from '../../components/SectionHeader';
 import { StatusBadge } from '../../components/StatusBadge';
+import { residentInvitationUrl } from '../../navigation/residentInvitationLink';
 import { usePortalData } from '../../context/PortalDataContext';
-import { OwnerStackParamList } from '../../navigation/OwnerNavigator';
+import { OwnerTabParamList } from '../../navigation/OwnerNavigator';
 import { COLORS } from '../../theme/colors';
 import { SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { BookingItem, ResidentItem } from '../../types/domain';
@@ -23,9 +24,9 @@ import { isValidIndianMobile } from '../../utils/validation';
 type SectionTab = 'DIRECTORY' | 'BOOKINGS' | 'INVITATIONS';
 
 export const ResidentsScreen: React.FC = () => {
-  const navigation = useNavigation<NativeStackNavigationProp<OwnerStackParamList>>();
+  const navigation = useNavigation<BottomTabNavigationProp<OwnerTabParamList>>();
   const {
-    properties,
+    selectedProperty,
     residents,
     residentsMeta,
     invitations,
@@ -39,7 +40,6 @@ export const ResidentsScreen: React.FC = () => {
     error,
     clearError,
     refreshAll,
-    fetchOwnerBeds,
     fetchResidents,
     fetchInvitations,
     fetchBookings,
@@ -58,9 +58,7 @@ export const ResidentsScreen: React.FC = () => {
   const [tab, setTab] = useState<SectionTab>('DIRECTORY');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddResident, setShowAddResident] = useState(false);
-  const [selectedPropertyId, setSelectedPropertyId] = useState('');
-  const searchQueryRef = useRef(searchQuery);
-  searchQueryRef.current = searchQuery;
+  const [unassignedOnly, setUnassignedOnly] = useState(false);
 
   const [newPhone, setNewPhone] = useState('');
   const [newName, setNewName] = useState('');
@@ -95,7 +93,7 @@ export const ResidentsScreen: React.FC = () => {
     [ownerBeds]
   );
 
-  const resolvedPropertyId = selectedPropertyId || properties[0]?.id;
+  const resolvedPropertyId = selectedProperty?.id;
 
   useEffect(() => {
     if (vacantBeds.length > 0 && !vacantBeds.some((b) => b.id === selectedBedId)) {
@@ -103,26 +101,11 @@ export const ResidentsScreen: React.FC = () => {
     }
   }, [vacantBeds, selectedBedId]);
 
-  useFocusEffect(
-    useCallback(() => {
-      const q = searchQueryRef.current.trim() || undefined;
-      Promise.all([
-        fetchOwnerBeds(),
-        fetchResidents({ search: q, page: 0 }),
-      ]).catch(() => undefined);
-    }, [fetchOwnerBeds, fetchResidents])
-  );
-
-  const handleOpenRoomsBeds = () => {
-    navigation.navigate(
-      'RoomsBeds',
-      resolvedPropertyId ? { propertyId: resolvedPropertyId } : undefined
-    );
-  };
+  const handleOpenRoomsBeds = () => navigation.navigate('RoomsBeds');
 
   const handleSearch = async () => {
     const q = searchQuery.trim() || undefined;
-    if (tab === 'DIRECTORY') await fetchResidents({ search: q, page: 0 });
+    if (tab === 'DIRECTORY') await fetchResidents({ search: q, page: 0, unassignedOnly });
     else if (tab === 'BOOKINGS') await fetchBookings({ search: q, page: 0 });
     else await fetchInvitations({ search: q, page: 0 });
   };
@@ -149,7 +132,7 @@ export const ResidentsScreen: React.FC = () => {
 
   const handleGenerateInvite = async (resident: ResidentItem) => {
     const invite = await generateInvitation(resident.id, {
-      propertyId: properties[0]?.id,
+      propertyId: resolvedPropertyId,
       expiresInHours: 72,
     });
     if (invite.inviteCode) {
@@ -216,6 +199,17 @@ export const ResidentsScreen: React.FC = () => {
 
   return (
     <AppScreen refreshing={refreshing} onRefresh={refreshAll}>
+      {tab === 'DIRECTORY' && selectedProperty ? (
+        <FilterChips options={[
+          { value: 'PROPERTY', label: 'Current property' },
+          { value: 'UNASSIGNED', label: 'Unassigned tenants' },
+        ]} selectedValue={unassignedOnly ? 'UNASSIGNED' : 'PROPERTY'}
+          onSelect={(value) => {
+            const unassigned = value === 'UNASSIGNED';
+            setUnassignedOnly(unassigned);
+            void fetchResidents({ page: 0, unassignedOnly: unassigned }).catch(() => undefined);
+          }} />
+      ) : null}
       <SectionHeader
         title="Residents & Stays"
         actionLabel={showAddResident ? 'Close' : 'Add Resident'}
@@ -228,12 +222,17 @@ export const ResidentsScreen: React.FC = () => {
         <AppCard highlighted style={styles.inviteRevealCard}>
           <Text style={TYPOGRAPHY.h3}>One-Time Secure Invitation Code</Text>
           <Text style={TYPOGRAPHY.body}>
-            Share this code with {latestInviteBanner.name} ({latestInviteBanner.phone}). For
-            security, only its hash is stored and it is shown once:
+            Send this one-time invitation to {latestInviteBanner.name} ({latestInviteBanner.phone}).
           </Text>
           <Text style={styles.inviteCodeBig} selectable testID="generated-invite-code">
             {latestInviteBanner.code}
           </Text>
+          <AppButton label="Share invitation link" onPress={() => {
+            const message = 'Open your GrihaSutra Resident invitation and verify your phone: '
+              + residentInvitationUrl(latestInviteBanner.code)
+              + '\nInvitation code: ' + latestInviteBanner.code;
+            void Share.share({ message }).catch(() => setFeedback('Unable to share the invitation. Copy the code and send it to the resident.'));
+          }} />
           <AppButton label="Dismiss Code" variant="secondary" onPress={() => setLatestInviteBanner(null)} />
         </AppCard>
       ) : null}
@@ -282,13 +281,6 @@ export const ResidentsScreen: React.FC = () => {
           {vacantBeds.length === 0 ? (
             <View style={styles.emptyBedsWrap}>
               <Text style={TYPOGRAPHY.body}>No VACANT beds found. Create a room and add a vacant bed first.</Text>
-              {properties.length > 1 ? (
-                <FilterChips
-                  options={properties.map((p) => ({ value: p.id, label: p.name }))}
-                  selectedValue={resolvedPropertyId || properties[0].id}
-                  onSelect={setSelectedPropertyId}
-                />
-              ) : null}
               <AppButton
                 label="Add Rooms & Beds"
                 variant="secondary"
@@ -387,13 +379,6 @@ export const ResidentsScreen: React.FC = () => {
           <Text style={TYPOGRAPHY.body}>
             Add a room and at least one vacant bed before assigning a resident.
           </Text>
-          {properties.length > 1 ? (
-            <FilterChips
-              options={properties.map((p) => ({ value: p.id, label: p.name }))}
-              selectedValue={resolvedPropertyId || properties[0].id}
-              onSelect={setSelectedPropertyId}
-            />
-          ) : null}
           <AppButton
             label="Add Rooms & Beds"
             iconName="bed-outline"
@@ -511,7 +496,7 @@ export const ResidentsScreen: React.FC = () => {
         <AppButton
           label="Load More Residents"
           variant="secondary"
-          onPress={() => fetchResidents({ search: searchQuery.trim() || undefined, page: residentsMeta.page + 1, append: true })}
+          onPress={() => fetchResidents({ search: searchQuery.trim() || undefined, unassignedOnly, page: residentsMeta.page + 1, append: true })}
         />
       ) : null}
       {tab === 'BOOKINGS' && bookingsMeta.hasNext ? (

@@ -20,6 +20,8 @@ export function mapBackendOtpError(error: unknown): string {
   const errObj = error as { status?: number; message?: string } | null;
   const message = errObj?.message ?? '';
 
+  if (/invitation/i.test(message)) return message;
+
   if (message.includes('wait') || message.includes('cooldown') || message.includes('seconds')) {
     return message;
   }

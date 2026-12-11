@@ -80,6 +80,7 @@ class DevOtpControllerIntegrationTest extends AbstractIntegrationTest {
     @Test
     void devTestProfileCanRetrieveOtpAndPreventsReuse() throws Exception {
         String phone = "+919900110001";
+        seedEstablishedResident(phone, "Synthetic Dev Resident");
 
         MvcResult requestResult = mockMvc.perform(post("/auth/otp/request")
                         .with(req -> {

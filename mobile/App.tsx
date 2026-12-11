@@ -8,11 +8,13 @@ import { RootNavigator } from './src/navigation/RootNavigator';
 import { COLORS } from './src/theme/colors';
 
 const AppContent: React.FC = () => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const resident = user?.role === 'RESIDENT';
   return (
     <SecurityProvider isAuthenticated={isAuthenticated}>
-      <PortalDataProvider>
-        <StatusBar style="light" backgroundColor={COLORS.midnightNavy} />
+      <PortalDataProvider key={user ? `${user.role}:${user.id}` : 'signed-out'}>
+        <StatusBar style={resident ? 'light' : 'dark'}
+          backgroundColor={resident ? COLORS.midnightNavy : COLORS.iceBlue} />
         <RootNavigator />
       </PortalDataProvider>
     </SecurityProvider>

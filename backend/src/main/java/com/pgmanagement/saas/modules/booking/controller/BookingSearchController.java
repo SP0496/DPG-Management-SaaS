@@ -92,9 +92,9 @@ public class BookingSearchController {
 
     @GetMapping("/rent-revisions")
     @Operation(summary = "List rent revision agreements scoped to authenticated owner or resident")
-    public ResponseEntity<ApiResponse<List<RentRevisionResponse>>> listRentRevisions() {
+    public ResponseEntity<ApiResponse<List<RentRevisionResponse>>> listRentRevisions(@RequestParam(required = false) UUID propertyId) {
         List<RentRevisionResponse> revisions = bookingService.listRentRevisions(
-                TenantContext.currentUserId(), TenantContext.currentRole());
+                TenantContext.currentUserId(), TenantContext.currentRole(), propertyId);
         return ResponseEntity.ok(ApiResponse.success(revisions));
     }
 }

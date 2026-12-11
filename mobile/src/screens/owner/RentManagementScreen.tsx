@@ -23,7 +23,8 @@ import {
 
 export const RentManagementScreen: React.FC = () => {
   const {
-    properties,
+    ownerProperties,
+    selectedProperty,
     invoices,
     invoicesMeta,
     loading,
@@ -42,7 +43,7 @@ export const RentManagementScreen: React.FC = () => {
   const [filter, setFilter] = useState<'ALL' | 'OVERDUE' | RentStatus>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [showBatchForm, setShowBatchForm] = useState(false);
-  const [selectedPropertyId, setSelectedPropertyId] = useState<string>('ALL');
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string>(selectedProperty?.id ?? 'ALL');
   const [billingMonth, setBillingMonth] = useState(currentBillingMonthIso());
   const [utilityCharges, setUtilityCharges] = useState('0');
 
@@ -153,7 +154,7 @@ export const RentManagementScreen: React.FC = () => {
           <FilterChips
             options={[
               { value: 'ALL', label: 'All Properties' },
-              ...properties.map((p) => ({ value: p.id, label: p.name })),
+              ...ownerProperties.map((p) => ({ value: p.id, label: p.name })),
             ]}
             selectedValue={selectedPropertyId}
             onSelect={setSelectedPropertyId}

@@ -86,16 +86,28 @@ public class OwnerDashboardService {
 
     @Transactional(readOnly = true)
     public OwnerDashboardResponse getDashboardStats(UUID ownerId) {
-        List<Property> properties = propertyRepository.findAllByOwnerIdAndActiveTrue(ownerId);
+        return getDashboardStats(ownerId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public OwnerDashboardResponse getDashboardStats(UUID ownerId, UUID propertyId) {
+        List<Property> properties = propertyId == null
+                ? propertyRepository.findAllByOwnerIdAndActiveTrue(ownerId)
+                : List.of(propertyRepository.findByIdAndOwnerId(propertyId, ownerId)
+                        .filter(Property::isActive)
+                        .orElseThrow(() -> new com.pgmanagement.saas.shared.exception.ResourceNotFoundException(
+                                "Property not found for this owner")));
         Map<UUID, Property> propertyMap = properties.stream()
                 .collect(Collectors.toMap(Property::getId, Function.identity()));
 
-        List<Room> rooms = roomRepository.findAllByOwnerIdAndActiveTrue(ownerId);
+        List<Room> rooms = roomRepository.findAllByOwnerIdAndActiveTrue(ownerId).stream()
+                .filter(room -> propertyId == null || propertyId.equals(room.getPropertyId())).toList();
         long totalRooms = rooms.size();
         Map<UUID, Room> roomMap = rooms.stream()
                 .collect(Collectors.toMap(Room::getId, Function.identity()));
 
-        List<Bed> beds = bedRepository.findAllByOwnerId(ownerId);
+        List<Bed> beds = bedRepository.findAllByOwnerId(ownerId).stream()
+                .filter(bed -> propertyId == null || roomMap.containsKey(bed.getRoomId())).toList();
         long totalBeds = beds.size();
         long occupiedBeds = beds.stream().filter(b -> b.getStatus() == BedStatus.OCCUPIED).count();
         long vacantBeds = beds.stream().filter(b -> b.getStatus() == BedStatus.VACANT).count();
@@ -104,17 +116,24 @@ public class OwnerDashboardService {
                 .count();
         double occupancyPct = totalBeds == 0 ? 0.0 : Math.round((occupiedBeds * 1000.0) / totalBeds) / 10.0;
 
-        List<ResidentProfile> residents = residentProfileRepository.findAllByOwnerId(ownerId);
+        List<Booking> bookings = bookingRepository.findAllByOwnerId(ownerId).stream()
+                .filter(booking -> propertyId == null || propertyId.equals(booking.getPropertyId())).toList();
+        Set<UUID> scopedResidents = bookings.stream()
+                .filter(booking -> booking.getStatus() == BookingStatus.ACTIVE
+                        || booking.getStatus() == BookingStatus.NOTICE_GIVEN)
+                .map(Booking::getResidentId).collect(Collectors.toSet());
+        List<ResidentProfile> residents = residentProfileRepository.findAllByOwnerId(ownerId).stream()
+                .filter(resident -> propertyId == null || scopedResidents.contains(resident.getUserId())).toList();
         long totalResidents = residents.size();
         long pendingKycCount = residents.stream().filter(r -> !r.isKycVerified()).count();
 
-        List<Booking> bookings = bookingRepository.findAllByOwnerId(ownerId);
         Map<UUID, Booking> bookingMap = bookings.stream()
                 .collect(Collectors.toMap(Booking::getId, Function.identity()));
         long activeBookings = bookings.stream().filter(b -> b.getStatus() == BookingStatus.ACTIVE).count();
         long noticeGivenCount = bookings.stream().filter(b -> b.getStatus() == BookingStatus.NOTICE_GIVEN).count();
 
-        List<Complaint> complaints = complaintRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId);
+        List<Complaint> complaints = complaintRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId).stream()
+                .filter(complaint -> propertyId == null || propertyId.equals(complaint.getPropertyId())).toList();
         long openComplaints = complaints.stream().filter(c -> c.getStatus() == ComplaintStatus.OPEN).count();
         long inProgressComplaints = complaints.stream().filter(c -> c.getStatus() == ComplaintStatus.IN_PROGRESS).count();
 
@@ -122,7 +141,12 @@ public class OwnerDashboardService {
         Instant now = Instant.now();
         Instant monthStart = today.withDayOfMonth(1).atStartOfDay(INDIA_ZONE).toInstant();
 
-        List<Payment> allPayments = paymentRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId);
+        List<RentInvoice> invoices = invoiceRepository.findAllByOwnerIdOrderByDueDateDesc(ownerId).stream()
+                .filter(invoice -> propertyId == null || propertyId.equals(invoice.getPropertyId())).toList();
+        Map<UUID, RentInvoice> invoiceMap = invoices.stream()
+                .collect(Collectors.toMap(RentInvoice::getId, Function.identity()));
+        List<Payment> allPayments = paymentRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId).stream()
+                .filter(payment -> propertyId == null || invoiceMap.containsKey(payment.getInvoiceId())).toList();
         BigDecimal collectedThisMonth = allPayments.stream()
                 .filter(p -> p.getStatus() == PaymentStatus.COMPLETED)
                 .filter(p -> {
@@ -136,9 +160,6 @@ public class OwnerDashboardService {
                 .filter(p -> p.getStatus() == PaymentStatus.COMPLETED)
                 .count();
 
-        List<RentInvoice> invoices = invoiceRepository.findAllByOwnerIdOrderByDueDateDesc(ownerId);
-        Map<UUID, RentInvoice> invoiceMap = invoices.stream()
-                .collect(Collectors.toMap(RentInvoice::getId, Function.identity()));
 
         Map<UUID, User> residentUserMap = new HashMap<>();
         Set<UUID> residentIds = invoices.stream().map(RentInvoice::getResidentId).collect(Collectors.toSet());
@@ -187,8 +208,9 @@ public class OwnerDashboardService {
         }
         upcomingDueDates.sort(Comparator.comparing(OwnerDashboardResponse.UpcomingDueSummary::getDueDate));
 
-        long pendingInvitationsCount = invitationRepository
-                .countByOwnerIdAndStatus(ownerId, InvitationStatus.PENDING);
+        long pendingInvitationsCount = propertyId == null
+                ? invitationRepository.countByOwnerIdAndStatus(ownerId, InvitationStatus.PENDING)
+                : invitationRepository.countByOwnerIdAndPropertyIdAndStatus(ownerId, propertyId, InvitationStatus.PENDING);
 
         BigDecimal expectedMonthlyRent = bookings.stream()
                 .filter(b -> b.getStatus() == BookingStatus.ACTIVE || b.getStatus() == BookingStatus.NOTICE_GIVEN)
@@ -212,10 +234,13 @@ public class OwnerDashboardService {
                 .filter(rid -> !pendingResidents.contains(rid))
                 .collect(Collectors.toSet());
 
-        long pendingVerificationCount = paymentSubmissionRepository
-                .countByOwnerIdAndStatus(ownerId, PaymentSubmissionStatus.PENDING_VERIFICATION);
+        long pendingVerificationCount = propertyId == null
+                ? paymentSubmissionRepository.countByOwnerIdAndStatus(ownerId, PaymentSubmissionStatus.PENDING_VERIFICATION)
+                : paymentSubmissionRepository.countByOwnerIdAndPropertyIdAndStatus(
+                        ownerId, propertyId, PaymentSubmissionStatus.PENDING_VERIFICATION);
 
-        List<PaymentOrder> gatewayOrders = paymentOrderRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId);
+        List<PaymentOrder> gatewayOrders = paymentOrderRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId).stream()
+                .filter(order -> propertyId == null || propertyId.equals(order.getPropertyId())).toList();
         Instant prolongedCutoff = now.minus(PROLONGED_PENDING_MINUTES, ChronoUnit.MINUTES);
 
         long failedPaymentsCount = gatewayOrders.stream()
@@ -228,7 +253,8 @@ public class OwnerDashboardService {
                         && !o.getCreatedAt().isAfter(prolongedCutoff))
                 .count();
 
-        List<PaymentDocument> docs = paymentDocumentRepository.findAllByOwnerIdOrderByGeneratedAtDesc(ownerId);
+        List<PaymentDocument> docs = paymentDocumentRepository.findAllByOwnerIdOrderByGeneratedAtDesc(ownerId).stream()
+                .filter(document -> propertyId == null || propertyId.equals(document.getPropertyId())).toList();
         long generatedInvoiceDocsCount = docs.stream()
                 .filter(d -> d.getDocumentType() == DocumentType.INVOICE_PDF)
                 .count();

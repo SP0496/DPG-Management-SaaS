@@ -26,6 +26,10 @@ public class OtpVerifyDto {
     @Size(max = 120, message = "Full name must not exceed 120 characters")
     private String fullName;
 
+    @jakarta.validation.constraints.Email(message = "Enter a valid email address")
+    @jakarta.validation.constraints.Size(max = 255)
+    private String registrationEmail;
+
     @Size(max = 128, message = "Invite code must not exceed 128 characters")
     private String inviteCode;
 }

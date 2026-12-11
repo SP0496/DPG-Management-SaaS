@@ -33,9 +33,9 @@ public class PaymentDocumentController {
 
     @GetMapping
     @Operation(summary = "List generated post-payment PDF invoices and receipts scoped to owner or resident")
-    public ResponseEntity<ApiResponse<List<PaymentDocumentResponse>>> listDocuments() {
+    public ResponseEntity<ApiResponse<List<PaymentDocumentResponse>>> listDocuments(@RequestParam(required = false) UUID propertyId) {
         List<PaymentDocumentResponse> docs = paymentDocumentService.listDocuments(
-                TenantContext.currentUserId(), TenantContext.currentRole());
+                TenantContext.currentUserId(), TenantContext.currentRole(), propertyId);
         return ResponseEntity.ok(ApiResponse.success(docs));
     }
 

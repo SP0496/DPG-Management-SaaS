@@ -406,10 +406,20 @@ public class BookingService {
 
     @Transactional(readOnly = true)
     public List<RentRevisionResponse> listRentRevisions(UUID userId, Role role) {
+        return listRentRevisions(userId, role, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RentRevisionResponse> listRentRevisions(UUID userId, Role role, UUID propertyId) {
         List<RentRevisionAgreement> items = role == Role.OWNER
                 ? rentRevisionAgreementRepository.findAllByOwnerIdOrderByCreatedAtDesc(userId)
                 : rentRevisionAgreementRepository.findAllByResidentIdOrderByCreatedAtDesc(userId);
-        return items.stream().map(RentRevisionResponse::from).toList();
+        var bookingIds = propertyId == null || role != Role.OWNER ? null
+                : bookingRepository.findAllByOwnerId(userId).stream()
+                        .filter(booking -> propertyId.equals(booking.getPropertyId()))
+                        .map(Booking::getId).collect(java.util.stream.Collectors.toSet());
+        return items.stream().filter(item -> bookingIds == null || bookingIds.contains(item.getBookingId()))
+                .map(RentRevisionResponse::from).toList();
     }
 
     @Transactional(readOnly = true)

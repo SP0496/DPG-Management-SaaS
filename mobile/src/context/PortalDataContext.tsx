@@ -112,6 +112,11 @@ interface PortalDataContextValue {
   updateOwnerBusinessProfile: (payload: Parameters<typeof pgApi.updateOwnerProfile>[0]) => Promise<OwnerProfile>;
 
   // Properties
+  ownerProperties: PropertyItem[];
+  propertyCatalogLoading: boolean;
+  propertyCatalogError: string | null;
+  selectedProperty: PropertyItem | null;
+  selectProperty: (id: string) => void;
   properties: PropertyItem[];
   propertiesMeta: PaginationMeta;
   fetchProperties: (params?: { search?: string; page?: number; append?: boolean }) => Promise<void>;
@@ -155,6 +160,7 @@ interface PortalDataContextValue {
   invitationsMeta: PaginationMeta;
   fetchResidents: (params?: {
     kycVerified?: boolean;
+    unassignedOnly?: boolean;
     search?: string;
     page?: number;
     append?: boolean;
@@ -372,6 +378,14 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const sessionEpochRef = useRef(0);
   const loadEpochRef = useRef(0);
+  const propertyEpochRef = useRef(0);
+  const selectedPropertyIdRef = useRef<string>();
+  const propertyCatalogRef = useRef<PropertyItem[]>([]);
+  const [propertyCatalogLoading, setPropertyCatalogLoading] = useState(true);
+  const [propertyCatalogError, setPropertyCatalogError] = useState<string | null>(null);
+  const [ownerProperties, setOwnerProperties] = useState<PropertyItem[]>([]);
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string>();
+  const selectedProperty = ownerProperties.find((property) => property.id === selectedPropertyId) ?? null;
   const activeUserKeyRef = useRef<string | null>(null);
 
   const [dashboardStats, setDashboardStats] = useState<OwnerDashboardStats | null>(null);
@@ -427,15 +441,17 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchFoodMenu = useCallback(async (propertyId?: string): Promise<FoodMenuDay[]> => {
     const epoch = sessionEpochRef.current;
+    const propertyEpoch = propertyEpochRef.current;
     const items = await pgApi.getWeeklyFoodMenu(propertyId);
     const list = Array.isArray(items) ? items : [];
-    if (sessionEpochRef.current !== epoch) return list;
+    if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return list;
     setFoodMenu(list);
     return list;
   }, []);
 
   const fetchPaymentReceipt = useCallback(async (paymentId: string): Promise<PaymentReceiptData> => {
     const epoch = sessionEpochRef.current;
+    const propertyEpoch = propertyEpochRef.current;
     const receipt = await pgApi.getPaymentReceipt(paymentId);
     if (sessionEpochRef.current === epoch) {
       setActiveReceipt(receipt);
@@ -461,9 +477,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   const fetchPaymentSubmissions = useCallback(
     async (params?: Parameters<typeof pgApi.listPaymentSubmissions>[0]): Promise<PaymentSubmissionItem[]> => {
       const epoch = sessionEpochRef.current;
-      const items = await pgApi.listPaymentSubmissions(params);
+      const propertyEpoch = propertyEpochRef.current;
+      const items = await pgApi.listPaymentSubmissions(selectedPropertyIdRef.current ? { ...params, propertyId: selectedPropertyIdRef.current } : params);
       const list = Array.isArray(items) ? items : [];
-      if (!params && sessionEpochRef.current === epoch) {
+      if (!params && sessionEpochRef.current === epoch && propertyEpochRef.current === propertyEpoch) {
         setPaymentSubmissions(list);
       }
       return list;
@@ -474,9 +491,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   const fetchRentLedger = useCallback(
     async (params?: Parameters<typeof pgApi.getRentLedger>[0]): Promise<RentLedgerEntry[]> => {
       const epoch = sessionEpochRef.current;
-      const items = await pgApi.getRentLedger(params);
+      const propertyEpoch = propertyEpochRef.current;
+      const items = await pgApi.getRentLedger(selectedPropertyIdRef.current ? { ...params, propertyId: selectedPropertyIdRef.current } : params);
       const list = Array.isArray(items) ? items : [];
-      if (sessionEpochRef.current !== epoch) return list;
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return list;
       setRentLedger(list);
       return list;
     },
@@ -485,27 +503,30 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchRentRevisions = useCallback(async (): Promise<RentRevisionItem[]> => {
     const epoch = sessionEpochRef.current;
-    const items = await pgApi.listRentRevisions();
+      const propertyEpoch = propertyEpochRef.current;
+    const items = await pgApi.listRentRevisions(selectedPropertyIdRef.current);
     const list = Array.isArray(items) ? items : [];
-    if (sessionEpochRef.current !== epoch) return list;
+    if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return list;
     setRentRevisions(list);
     return list;
   }, []);
 
   const fetchGatewayOrders = useCallback(async (): Promise<GatewayPaymentOrder[]> => {
     const epoch = sessionEpochRef.current;
-    const items = await pgApi.listGatewayOrders();
+      const propertyEpoch = propertyEpochRef.current;
+    const items = await pgApi.listGatewayOrders(selectedPropertyIdRef.current);
     const list = Array.isArray(items) ? items : [];
-    if (sessionEpochRef.current !== epoch) return list;
+    if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return list;
     setGatewayOrders(list);
     return list;
   }, []);
 
   const fetchPaymentDocuments = useCallback(async (): Promise<PaymentDocumentItem[]> => {
     const epoch = sessionEpochRef.current;
-    const items = await pgApi.listPaymentDocuments();
+      const propertyEpoch = propertyEpochRef.current;
+    const items = await pgApi.listPaymentDocuments(selectedPropertyIdRef.current);
     const list = Array.isArray(items) ? items : [];
-    if (sessionEpochRef.current !== epoch) return list;
+    if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return list;
     setPaymentDocuments(list);
     return list;
   }, []);
@@ -537,9 +558,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   const refreshDashboard = useCallback(async () => {
     if (user?.role !== 'OWNER') return;
     const epoch = sessionEpochRef.current;
+      const propertyEpoch = propertyEpochRef.current;
     try {
-      const stats = await pgApi.getOwnerDashboard();
-      if (sessionEpochRef.current !== epoch) return;
+      const stats = await pgApi.getOwnerDashboard(selectedPropertyIdRef.current);
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
       setDashboardStats(stats);
     } catch {
       // Background dashboard refresh failure does not overwrite action feedback
@@ -572,14 +594,15 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       } = {}
     ) => {
       const epoch = sessionEpochRef.current;
+      const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchRooms({
-        propertyId: params.propertyId,
+        propertyId: selectedPropertyIdRef.current ?? params.propertyId,
         floorNumber: params.floorNumber,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch) return;
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
       setRooms((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setRoomsMeta(toMeta(res));
     },
@@ -589,9 +612,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   const fetchOwnerBeds = useCallback(
     async (params?: { propertyId?: string; status?: BedStatus }): Promise<BedItem[]> => {
       const epoch = sessionEpochRef.current;
-      const res = await pgApi.listOwnerBeds(params);
+      const propertyEpoch = propertyEpochRef.current;
+      const res = await pgApi.listOwnerBeds({ ...params, propertyId: selectedPropertyIdRef.current ?? params?.propertyId });
       const list = Array.isArray(res) ? res : [];
-      if (sessionEpochRef.current !== epoch) return list;
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return list;
       setOwnerBeds(list);
       return list;
     },
@@ -600,16 +624,19 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchResidents = useCallback(
     async (
-      params: { kycVerified?: boolean; search?: string; page?: number; append?: boolean } = {}
+      params: { kycVerified?: boolean; unassignedOnly?: boolean; search?: string; page?: number; append?: boolean } = {}
     ) => {
       const epoch = sessionEpochRef.current;
+      const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchResidents({
+        propertyId: selectedPropertyIdRef.current,
         kycVerified: params.kycVerified,
+        unassignedOnly: params.unassignedOnly,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch) return;
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
       setResidents((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setResidentsMeta(toMeta(res));
     },
@@ -621,13 +648,15 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       params: { status?: InvitationStatus; search?: string; page?: number; append?: boolean } = {}
     ) => {
       const epoch = sessionEpochRef.current;
+      const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchInvitations({
+        propertyId: selectedPropertyIdRef.current,
         status: params.status,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch) return;
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
       setInvitations((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setInvitationsMeta(toMeta(res));
     },
@@ -645,14 +674,15 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       } = {}
     ) => {
       const epoch = sessionEpochRef.current;
+      const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchBookings({
         status: params.status,
-        propertyId: params.propertyId,
+        propertyId: selectedPropertyIdRef.current ?? params.propertyId,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch) return;
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
       setBookings((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setBookingsMeta(toMeta(res));
     },
@@ -671,15 +701,16 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       } = {}
     ) => {
       const epoch = sessionEpochRef.current;
+      const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchInvoices({
         status: params.status,
         overdueOnly: params.overdueOnly,
-        propertyId: params.propertyId,
+        propertyId: selectedPropertyIdRef.current ?? params.propertyId,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch) return;
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
       setInvoices((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setInvoicesMeta(toMeta(res));
       const isUnfilteredFirstPage =
@@ -708,13 +739,15 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       } = {}
     ) => {
       const epoch = sessionEpochRef.current;
+      const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchPayments({
+        propertyId: selectedPropertyIdRef.current,
         paymentMethod: params.paymentMethod,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch) return;
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
       setPayments((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setPaymentsMeta(toMeta(res));
     },
@@ -733,15 +766,16 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       } = {}
     ) => {
       const epoch = sessionEpochRef.current;
+      const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchComplaints({
         status: params.status,
         priority: params.priority,
-        propertyId: params.propertyId,
+        propertyId: selectedPropertyIdRef.current ?? params.propertyId,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch) return;
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
       setComplaints((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setComplaintsMeta(toMeta(res));
     },
@@ -753,26 +787,22 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       params: { propertyId?: string; search?: string; page?: number; append?: boolean } = {}
     ) => {
       const epoch = sessionEpochRef.current;
+      const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchAnnouncements({
-        propertyId: params.propertyId,
+        propertyId: selectedPropertyIdRef.current ?? params.propertyId,
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch) return;
+      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
       setAnnouncements((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setAnnouncementsMeta(toMeta(res));
     },
     []
   );
 
-  const resetPortalState = useCallback(() => {
-    setLoading(false);
-    setRefreshing(false);
+  const clearPropertyData = useCallback(() => {
     setDashboardStats(null);
-    setOwnerProfile(null);
-    setProperties([]);
-    setPropertiesMeta(EMPTY_META);
     setRooms([]);
     setRoomsMeta(EMPTY_META);
     setOwnerBeds([]);
@@ -791,28 +821,44 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     setComplaintsMeta(EMPTY_META);
     setAnnouncements([]);
     setAnnouncementsMeta(EMPTY_META);
-    setResidentDashboard(null);
-    setResidentProfile(null);
-    setAssignedRoom(null);
-    setFoodMenu([]);
     setActiveReceipt(null);
-    setNotifications([]);
-    setUnreadNotificationsCount(0);
-    setNotificationPreferences(null);
+    setFoodMenu([]);
     setPaymentSubmissions([]);
     setRentLedger([]);
     setRentRevisions([]);
     setGatewayOrders([]);
     setPaymentDocuments([]);
+  }, []);
+
+  const resetPortalState = useCallback(() => {
+    propertyEpochRef.current += 1;
+    propertyCatalogRef.current = [];
+    setPropertyCatalogLoading(true);
+    setPropertyCatalogError(null);
+    selectedPropertyIdRef.current = undefined;
+    setOwnerProperties([]);
+    setSelectedPropertyId(undefined);
+    clearPropertyData();
+    setLoading(false);
+    setRefreshing(false);
+    setOwnerProfile(null);
+    setProperties([]);
+    setPropertiesMeta(EMPTY_META);
+    setResidentDashboard(null);
+    setResidentProfile(null);
+    setAssignedRoom(null);
+    setNotifications([]);
+    setUnreadNotificationsCount(0);
+    setNotificationPreferences(null);
     setOwnerGatewayStatus(null);
     setError(null);
-  }, []);
+  }, [clearPropertyData]);
 
   const userId = user?.id ?? null;
   const userRole = user?.role ?? null;
 
   const loadRoleData = useCallback(
-    async (isPullRefresh: boolean) => {
+    async (isPullRefresh: boolean, propertySwitch = false) => {
       if (!isAuthenticated || !userId || !userRole) return;
       const sessionEpoch = sessionEpochRef.current;
       const loadEpoch = ++loadEpochRef.current;
@@ -828,13 +874,49 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
       try {
         if (userRole === 'OWNER') {
-          const [dash, profile] = await Promise.all([
-            pgApi.getOwnerDashboard(),
-            pgApi.getOwnerProfile(),
-          ]);
+          if (!propertySwitch) {
+            setPropertyCatalogLoading(true);
+            setPropertyCatalogError(null);
+            void pgApi.getOwnerProfile().then((profile) => {
+              if (sessionEpochRef.current === sessionEpoch) setOwnerProfile(profile);
+            }).catch((err: unknown) => {
+              if (!isStale()) setError(readableError(err, 'Unable to load your Owner profile.'));
+            });
+
+            try {
+              const firstPage = await pgApi.searchProperties({ page: 0, size: 12 });
+              if (isStale()) return;
+              const catalog = [...(firstPage.items ?? [])];
+              const otherPages = await Promise.all(
+                Array.from({ length: Math.max(0, (firstPage.totalPages ?? 1) - 1) }, (_, index) =>
+                  pgApi.searchProperties({ page: index + 1, size: 12 }))
+              );
+              if (isStale()) return;
+              otherPages.forEach((page) => catalog.push(...(page.items ?? [])));
+              const active = catalog.filter((property) => property.active !== false);
+              const nextId = active.some((property) => property.id === selectedPropertyIdRef.current)
+                ? selectedPropertyIdRef.current
+                : active[0]?.id;
+              if (nextId !== selectedPropertyIdRef.current) {
+                propertyEpochRef.current += 1;
+                clearPropertyData();
+              }
+              propertyCatalogRef.current = active;
+              selectedPropertyIdRef.current = nextId;
+              setOwnerProperties(active);
+              setSelectedPropertyId(nextId);
+              setProperties(firstPage.items ?? []);
+              setPropertiesMeta(toMeta(firstPage));
+            } catch (err) {
+              if (!isStale()) setPropertyCatalogError(readableError(err, 'Unable to load your properties.'));
+              throw err;
+            } finally {
+              if (!isStale()) setPropertyCatalogLoading(false);
+            }
+          }
+          const dash = await pgApi.getOwnerDashboard(selectedPropertyIdRef.current);
           if (isStale()) return;
           setDashboardStats(dash);
-          setOwnerProfile(profile);
         } else {
           const dash = await pgApi.getResidentDashboard();
           if (isStale()) return;
@@ -843,11 +925,11 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
           setAssignedRoom(dash.assignedRoom ?? null);
         }
 
-        if (!isPullRefresh && !isStale()) {
+        if (!isPullRefresh && userRole !== 'OWNER' && !isStale()) {
           setLoading(false);
         }
 
-        if (!isStale()) {
+        if (!propertySwitch && !isStale()) {
           syncFcmDeviceToken(userId).catch(() => undefined);
         }
 
@@ -855,7 +937,6 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
           userRole === 'OWNER'
             ? [
                 [
-                  () => fetchProperties({ page: 0 }),
                   () => fetchRooms({ page: 0 }),
                   () => fetchOwnerBeds(),
                   () => fetchResidents({ page: 0 }),
@@ -870,16 +951,15 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
                   () => fetchInvitations({ page: 0 }),
                   () => fetchComplaints({ page: 0 }),
                   () => fetchAnnouncements({ page: 0 }),
-                  () => fetchNotifications(),
+                  ...(!propertySwitch ? [fetchNotifications] : []),
                 ],
                 [
-                  () => fetchFoodMenu(),
+                  () => fetchFoodMenu(selectedPropertyIdRef.current),
                   () => fetchRentLedger(),
                   () => fetchRentRevisions(),
                   () => fetchGatewayOrders(),
                   () => fetchPaymentDocuments(),
-                  () => fetchOwnerGatewayStatus(),
-                  () => fetchNotificationPreferences(),
+                  ...(!propertySwitch ? [fetchOwnerGatewayStatus, fetchNotificationPreferences] : []),
                 ],
               ]
             : [
@@ -904,11 +984,14 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
             if (isStale()) {
               return;
             }
-            await Promise.allSettled(batch.map((task) => task()));
+            const results = await Promise.allSettled(batch.map((task) => task()));
+            if (userRole === 'OWNER' && !isStale() && results.some((result) => result.status === 'rejected')) {
+              setError('Some workspace data could not load. Pull to refresh to retry.');
+            }
           }
         };
 
-        if (isPullRefresh) {
+        if (isPullRefresh || userRole === 'OWNER') {
           await runSecondaryBatches();
         } else {
           void runSecondaryBatches();
@@ -920,9 +1003,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       } finally {
         if (!isStale()) {
           setLoading(false);
-          if (isPullRefresh) {
-            setRefreshing(false);
-          }
+          setRefreshing(false);
         }
       }
     },
@@ -931,7 +1012,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       userId,
       userRole,
       fetchFoodMenu,
-      fetchProperties,
+      clearPropertyData,
       fetchRooms,
       fetchOwnerBeds,
       fetchResidents,
@@ -973,8 +1054,11 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     const effectSessionEpoch = sessionEpochRef.current;
     loadRoleData(false);
     const unsubscribeFcm = subscribeForegroundPushUpdates(() => {
-      if (sessionEpochRef.current === effectSessionEpoch) {
-        loadRoleData(true);
+      if (sessionEpochRef.current !== effectSessionEpoch) return;
+      if (userRole === 'OWNER') {
+        void Promise.allSettled([fetchNotifications(), refreshDashboard()]);
+      } else {
+        void loadRoleData(true);
       }
     });
     let lastAppState: AppStateStatus = AppState.currentState;
@@ -991,7 +1075,18 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       unsubscribeFcm();
       appStateSub?.remove?.();
     };
-  }, [isAuthenticated, userId, userRole, loadRoleData, resetPortalState]);
+  }, [isAuthenticated, userId, userRole, loadRoleData, resetPortalState, fetchNotifications, refreshDashboard]);
+
+  const selectProperty = useCallback((id: string) => {
+    if (userRole !== 'OWNER' || mutating || selectedPropertyIdRef.current === id
+        || !propertyCatalogRef.current.some((property) => property.id === id)) return;
+    propertyEpochRef.current += 1;
+    selectedPropertyIdRef.current = id;
+    setSelectedPropertyId(id);
+    setPropertyCatalogLoading(false);
+    clearPropertyData();
+    void loadRoleData(false, true);
+  }, [clearPropertyData, loadRoleData, mutating, userRole]);
 
   const refreshAll = useCallback(async () => {
     await loadRoleData(true);
@@ -1028,14 +1123,28 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     [runMutation]
   );
 
+  const updatePropertyCatalog = useCallback(async (catalog: PropertyItem[]) => {
+    propertyCatalogRef.current = catalog;
+    setOwnerProperties(catalog);
+    if (catalog.some((property) => property.id === selectedPropertyIdRef.current)) return;
+    const nextId = catalog[0]?.id;
+    if (nextId === selectedPropertyIdRef.current) return;
+    propertyEpochRef.current += 1;
+    selectedPropertyIdRef.current = nextId;
+    setSelectedPropertyId(nextId);
+    clearPropertyData();
+    await loadRoleData(false, true);
+  }, [clearPropertyData, loadRoleData]);
+
   const createProperty = useCallback(
     async (payload: Parameters<typeof pgApi.createProperty>[0]) =>
       runMutation(async () => {
         const created = await pgApi.createProperty(payload);
         setProperties((prev) => [created, ...prev]);
+        await updatePropertyCatalog([created, ...propertyCatalogRef.current]);
         return created;
-      }),
-    [runMutation]
+      }, false),
+    [runMutation, updatePropertyCatalog]
   );
 
   const updateProperty = useCallback(
@@ -1043,9 +1152,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       runMutation(async () => {
         const updated = await pgApi.updateProperty(id, payload);
         setProperties((prev) => prev.map((p) => (p.id === id ? updated : p)));
+        await updatePropertyCatalog(propertyCatalogRef.current.map((p) => p.id === id ? updated : p));
         return updated;
       }, false),
-    [runMutation]
+    [runMutation, updatePropertyCatalog]
   );
 
   const updatePropertyRentConfig = useCallback(
@@ -1056,9 +1166,10 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       runMutation(async () => {
         const updated = await pgApi.updatePropertyRentConfig(id, payload);
         setProperties((prev) => prev.map((p) => (p.id === id ? updated : p)));
+        await updatePropertyCatalog(propertyCatalogRef.current.map((p) => p.id === id ? updated : p));
         return updated;
       }, false),
-    [runMutation]
+    [runMutation, updatePropertyCatalog]
   );
 
   const deactivateProperty = useCallback(
@@ -1066,8 +1177,9 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
       runMutation(async () => {
         await pgApi.deactivateProperty(id);
         setProperties((prev) => prev.filter((p) => p.id !== id));
-      }),
-    [runMutation]
+        await updatePropertyCatalog(propertyCatalogRef.current.filter((p) => p.id !== id));
+      }, false),
+    [runMutation, updatePropertyCatalog]
   );
 
   const createRoom = useCallback(
@@ -1132,7 +1244,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   const generateInvitation = useCallback(
     async (residentProfileId: string, payload?: { propertyId?: string; expiresInHours?: number }) =>
       runMutation(async () => {
-        const created = await pgApi.generateInvitation(residentProfileId, payload);
+        const created = await pgApi.generateInvitation(residentProfileId, { ...payload, propertyId: selectedPropertyIdRef.current ?? payload?.propertyId });
         setInvitations((prev) => [created, ...prev]);
         return created;
       }),
@@ -1217,7 +1329,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   const markOverdueInvoices = useCallback(
     async () =>
       runMutation(async () => {
-        const updatedList = await pgApi.markOverdueInvoices();
+        const updatedList = (await pgApi.markOverdueInvoices()).filter((invoice) => !selectedPropertyIdRef.current || invoice.propertyId === selectedPropertyIdRef.current);
         await fetchInvoices({ page: 0 });
         return updatedList;
       }),
@@ -1276,7 +1388,9 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     async (payload: Parameters<typeof pgApi.createAnnouncement>[0]) =>
       runMutation(async () => {
         const created = await pgApi.createAnnouncement(payload);
-        setAnnouncements((prev) => [created, ...prev]);
+        if (!selectedPropertyIdRef.current || created.propertyId === selectedPropertyIdRef.current) {
+          setAnnouncements((prev) => [created, ...prev]);
+        }
         return created;
       }, false),
     [runMutation]
@@ -1451,7 +1565,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     async () =>
       runMutation(async () => {
         const orders = await pgApi.reconcileGatewayOrders();
-        const list = Array.isArray(orders) ? orders : [];
+        const list = Array.isArray(orders) ? orders.filter((order) => !selectedPropertyIdRef.current || order.propertyId === selectedPropertyIdRef.current) : [];
         setGatewayOrders(list);
         await loadRoleData(true);
         return list;
@@ -1501,6 +1615,11 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         dashboardStats,
         ownerProfile,
         updateOwnerBusinessProfile,
+        ownerProperties,
+        propertyCatalogLoading,
+        propertyCatalogError,
+        selectedProperty,
+        selectProperty,
         properties,
         propertiesMeta,
         fetchProperties,

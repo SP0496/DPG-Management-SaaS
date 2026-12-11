@@ -36,6 +36,7 @@ describe('Verified Direct Rent Payments, Notifications, PDF Downloads & Fixed Re
     jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(true);
     jest.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
     (SecureStore as unknown as { __resetStore: () => void }).__resetStore();
+    await SecureStore.setItemAsync('pg_app_security_config_v1', JSON.stringify({ hasConfiguredLocalSecurity: true }));
   });
 
   async function seedSession(role: 'RESIDENT' | 'OWNER') {
@@ -438,7 +439,7 @@ describe('Verified Direct Rent Payments, Notifications, PDF Downloads & Fixed Re
           active: true,
         });
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonResponse({
           totalProperties: 1,
           totalRooms: 2,

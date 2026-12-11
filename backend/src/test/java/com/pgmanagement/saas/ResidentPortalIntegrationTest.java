@@ -29,8 +29,7 @@ class ResidentPortalIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void unassignedResidentReceivesSafeEmptyDashboardRoomAnnouncementsAndMenu() throws Exception {
-        AuthSession unassignedResident = authenticateWithFirebase(
-                "uid-res-unassigned", "+919870000111", "Aarav Unassigned", null, null);
+        AuthSession unassignedResident = authenticateEstablishedResident("uid-res-unassigned", "+919870000111", "Aarav Unassigned");
 
         assertEquals("RESIDENT", unassignedResident.role());
 
@@ -83,10 +82,8 @@ class ResidentPortalIntegrationTest extends AbstractIntegrationTest {
         String res2BookingId = createBooking(ownerOne, res2Node.path("userId").asText(), bed1BId, 12000);
         createBooking(ownerTwo, otherResNode.path("userId").asText(), otherBedId, 18000);
 
-        AuthSession res1Session = authenticateWithFirebase(
-                "uid-rohan", "+919870001001", null, null, null);
-        AuthSession res2Session = authenticateWithFirebase(
-                "uid-kunal", "+919870001002", null, null, null);
+        AuthSession res1Session = authenticateEstablishedResident("uid-rohan", "+919870001001", null);
+        AuthSession res2Session = authenticateEstablishedResident("uid-kunal", "+919870001002", null);
 
         // Issue two invoices for res1 (one paid, one open/overdue) and one for res2
         LocalDate currentMonth = LocalDate.now().withDayOfMonth(1);

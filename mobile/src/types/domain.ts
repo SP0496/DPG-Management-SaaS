@@ -105,6 +105,7 @@ export interface AuthUser {
   email: string | null;
   phone: string;
   fullName: string;
+  profilePhotoUrl?: string | null;
   role: UserRole;
   active: boolean;
   lastLoginAt?: string | null;

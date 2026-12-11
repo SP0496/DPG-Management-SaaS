@@ -86,9 +86,9 @@ public class GatewayPaymentController {
 
     @GetMapping("/orders")
     @Operation(summary = "List gateway payment orders scoped to authenticated resident or owner")
-    public ResponseEntity<ApiResponse<List<PaymentOrderResponse>>> listOrders() {
+    public ResponseEntity<ApiResponse<List<PaymentOrderResponse>>> listOrders(@RequestParam(required = false) UUID propertyId) {
         List<PaymentOrderResponse> orders = gatewayPaymentService.listOrders(
-                TenantContext.currentUserId(), TenantContext.currentRole());
+                TenantContext.currentUserId(), TenantContext.currentRole(), propertyId);
         return ResponseEntity.ok(ApiResponse.success(orders));
     }
 

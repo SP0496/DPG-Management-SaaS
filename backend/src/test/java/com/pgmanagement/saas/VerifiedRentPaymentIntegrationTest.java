@@ -58,8 +58,8 @@ class VerifiedRentPaymentIntegrationTest extends AbstractIntegrationTest {
         String booking1Id = createBooking(owner1, res1.path("userId").asText(), bedAId, 12000);
         createBooking(owner1, res2.path("userId").asText(), bedBId, 12000);
 
-        AuthSession res1Session = authenticateWithFirebase("uid-vikram", "+919881000001", null, null, null);
-        AuthSession res2Session = authenticateWithFirebase("uid-kiran", "+919881000002", null, null, null);
+        AuthSession res1Session = authenticateEstablishedResident("uid-vikram", "+919881000001", null);
+        AuthSession res2Session = authenticateEstablishedResident("uid-kiran", "+919881000002", null);
 
         // 1. Generate monthly invoices (fixed rent 12000 + additional charges 650 = 12650, stored in integer paise)
         LocalDate currentMonth = LocalDate.now().withDayOfMonth(1);

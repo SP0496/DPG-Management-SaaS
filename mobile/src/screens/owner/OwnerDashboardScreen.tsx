@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
@@ -9,13 +9,12 @@ import { AppScreen } from '../../components/AppScreen';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { LoadingView } from '../../components/LoadingView';
-import { NotificationsModal } from '../../components/NotificationsModal';
 import { SectionHeader } from '../../components/SectionHeader';
 import { StatCard } from '../../components/StatCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { usePortalData } from '../../context/PortalDataContext';
-import { OwnerStackParamList } from '../../navigation/OwnerNavigator';
+import { OwnerTabParamList } from '../../navigation/OwnerNavigator';
 import { COLORS } from '../../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { PaymentDocumentItem } from '../../types/domain';
@@ -27,18 +26,17 @@ import {
 } from '../../utils/pdfDownloader';
 
 export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
-  const navigation = useNavigation<NativeStackNavigationProp<OwnerStackParamList>>();
+  const navigation = useNavigation<BottomTabNavigationProp<OwnerTabParamList>>();
   const { user } = useAuth();
   const {
     dashboardStats,
+    selectedProperty,
     ownerProfile,
     announcements,
     notifications,
     unreadNotificationsCount,
     notificationPreferences,
     paymentDocuments,
-    markNotificationRead,
-    markAllNotificationsRead,
     reconcileGatewayOrders,
     retryPendingDocuments,
     loading,
@@ -49,7 +47,6 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
     refreshAll,
   } = usePortalData();
 
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [busyDocKey, setBusyDocKey] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -58,6 +55,17 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
     return <LoadingView fullscreen message="Loading GrihaSutra owner dashboard..." />;
   }
 
+  if (!dashboardStats) {
+    return (
+      <AppScreen refreshing={refreshing} onRefresh={refreshAll}>
+        {error ? <ErrorBanner message={error} onRetry={refreshAll} /> : (
+          <EmptyState title="Add your first property" iconName="business-outline"
+            message="Set up a PG to manage rooms, tenants and rent."
+            actionLabel="Open Properties" onActionPress={() => navigation.navigate('Properties')} />
+        )}
+      </AppScreen>
+    );
+  }
   const stats = dashboardStats;
   const recentAnnouncements = announcements.slice(0, 3);
   const pendingVerifyCount = stats?.pendingVerificationCount ?? 0;
@@ -128,28 +136,9 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
   return (
     <AppScreen refreshing={refreshing} onRefresh={refreshAll}>
       <View style={styles.heroCard}>
-        <View style={styles.heroTopRow}>
-          <View style={styles.heroTitleCol}>
-            <Text style={styles.greeting}>GRIHASUTRA • OWNER PORTAL</Text>
-            <Text style={styles.businessName}>
-              {ownerProfile?.businessName || `${user?.fullName || 'PG Owner'}'s PG`}
-            </Text>
-            <Text style={styles.subline}>
-              Live database sync | {stats?.totalProperties ?? 0} properties |{' '}
-              {stats?.occupancyPercentage ?? 0}% occupancy
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => setNotificationsOpen(true)}
-            style={styles.bellButton}
-            testID="owner-notifications-button"
-          >
-            <Ionicons name="notifications-outline" size={20} color={COLORS.midnightNavy} />
-            <Text style={styles.bellText}>
-              {unreadNotificationsCount > 0 ? String(unreadNotificationsCount) : '0'}
-            </Text>
-          </Pressable>
-        </View>
+        <Text style={styles.greeting}>{ownerProfile?.businessName || 'Property overview'}</Text>
+        <Text style={styles.businessName}>Welcome back{user?.fullName?.trim() ? `, ${user.fullName.trim().split(/\s+/)[0]}` : ''}</Text>
+        <Text style={styles.subline}>{stats.totalRooms} rooms · {stats.occupancyPercentage}% occupancy</Text>
 
         <View style={styles.rentStrip}>
           <View style={styles.rentStripCol}>
@@ -170,6 +159,12 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
           </View>
         </View>
       </View>
+
+      {!selectedProperty && stats.totalProperties === 0 ? (
+        <EmptyState title="Add your first property" iconName="business-outline"
+          message="Set up a PG to manage rooms, tenants and rent."
+          actionLabel="Open Properties" onActionPress={() => navigation.navigate('Properties')} />
+      ) : null}
 
       {error || actionError ? (
         <ErrorBanner
@@ -222,7 +217,7 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
           value={String(stats?.totalResidents ?? 0)}
           caption={`${stats?.activeBookings ?? 0} active stays`}
           iconName="people"
-          onPress={() => navigation.navigate('Residents' as never)}
+          onPress={() => navigation.navigate('Residents')}
         />
         <StatCard
           label="Collected (Month)"
@@ -237,7 +232,7 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
           caption={`Overdue: ${formatINR(stats?.overdueRentTotal ?? 0)} (${stats?.overdueInvoicesCount ?? 0})`}
           iconName="alert-circle"
           accent={(stats?.overdueInvoicesCount ?? 0) > 0}
-          onPress={() => navigation.navigate('RentManagement' as never)}
+          onPress={() => navigation.navigate('RentManagement')}
         />
         <StatCard
           label="Gateway Telemetry"
@@ -252,7 +247,7 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
           value={`${invoiceDocsCount}/${receiptDocsCount}`}
           caption={`INV/REC | ${unreadNotificationsCount} unread`}
           iconName="document-text-outline"
-          onPress={() => setNotificationsOpen(true)}
+          onPress={() => navigation.navigate('Notifications')}
         />
       </View>
 
@@ -340,7 +335,7 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
               variant="secondary"
               onPress={() =>
                 ex.exceptionType === 'ONBOARDING_INCOMPLETE'
-                  ? navigation.navigate('OwnerProfile' as never)
+                  ? navigation.navigate('OwnerProfile')
                   : navigation.navigate('OwnerPayments')
               }
             />
@@ -351,7 +346,7 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
       <SectionHeader
         title="Notification & Alert Status"
         actionLabel="Alert Settings"
-        onActionPress={() => navigation.navigate('OwnerProfile' as never)}
+        onActionPress={() => navigation.navigate('OwnerProfile')}
       />
       <AppCard style={styles.card} testID="owner-notification-status-card">
         <View style={styles.itemHeader}>
@@ -384,7 +379,7 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
         <AppButton
           label={`Open Notification Feed (${notifications.length})`}
           variant="secondary"
-          onPress={() => setNotificationsOpen(true)}
+          onPress={() => navigation.navigate('Notifications')}
           testID="open-owner-notification-feed-button"
         />
       </AppCard>
@@ -392,7 +387,7 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
       <SectionHeader
         title="Upcoming Rent Due Dates"
         actionLabel="All Dues"
-        onActionPress={() => navigation.navigate('RentManagement' as never)}
+        onActionPress={() => navigation.navigate('RentManagement')}
       />
       {upcomingDues.length === 0 ? (
         <EmptyState
@@ -533,7 +528,7 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
       <View style={styles.quickRow}>
         <AppButton
           label="Add Property"
-          onPress={() => navigation.navigate('Properties' as never)}
+          onPress={() => navigation.navigate('Properties')}
           style={styles.quickBtn}
         />
         <AppButton
@@ -587,28 +582,6 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
         ))
       )}
 
-      <NotificationsModal
-        visible={notificationsOpen}
-        notifications={notifications}
-        onClose={() => setNotificationsOpen(false)}
-        onMarkRead={async (id) => {
-          await markNotificationRead(id);
-        }}
-        onMarkAllRead={async () => {
-          await markAllNotificationsRead();
-        }}
-        onOpenNotificationTarget={(notif) => {
-          if (
-            notif.transactionSubmissionId ||
-            notif.targetType === 'PAYMENT_SUBMISSION' ||
-            notif.targetType === 'GATEWAY_PAYMENT_RECEIVED' ||
-            notif.targetType === 'GATEWAY_PAYMENT_REFUNDED' ||
-            notif.targetType?.startsWith('OWNER_EXCEPTION_')
-          ) {
-            navigation.navigate('OwnerPayments');
-          }
-        }}
-      />
     </AppScreen>
   );
 };
@@ -616,33 +589,9 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
 const styles = StyleSheet.create({
   heroCard: {
     backgroundColor: COLORS.midnightNavy,
-    borderRadius: RADII.lg,
-    padding: SPACING.lg,
+    borderRadius: RADII.xl,
+    padding: SPACING.xl,
     gap: SPACING.md,
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: SPACING.sm,
-  },
-  heroTitleCol: {
-    flex: 1,
-    gap: 4,
-  },
-  bellButton: {
-    backgroundColor: COLORS.tangerine,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  bellText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.midnightNavy,
   },
   greeting: {
     fontSize: 12,
@@ -651,8 +600,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   businessName: {
-    fontSize: 20,
+    fontSize: 24,
     fontWeight: '700',
+    letterSpacing: -0.5,
     color: COLORS.iceBlue,
   },
   subline: {

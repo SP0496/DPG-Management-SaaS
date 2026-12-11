@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.UUID;
+
 @RestController
 @RequestMapping("/payments")
 @RequiredArgsConstructor
@@ -26,6 +28,7 @@ public class PaymentSearchController {
     @GetMapping("/search")
     @Operation(summary = "Search and paginate recorded payments scoped to owner or resident")
     public ResponseEntity<ApiResponse<PagedResponse<PaymentResponse>>> searchPayments(
+            @RequestParam(required = false) UUID propertyId,
             @RequestParam(required = false) PaymentMethod paymentMethod,
             @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
@@ -33,6 +36,7 @@ public class PaymentSearchController {
         PagedResponse<PaymentResponse> result = paymentService.searchPayments(
                 TenantContext.currentUserId(),
                 TenantContext.currentRole(),
+                propertyId,
                 paymentMethod,
                 search,
                 page,

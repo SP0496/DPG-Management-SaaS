@@ -90,7 +90,7 @@ describe('Startup Performance, Timeouts & Progressive Loading', () => {
       if (url.endsWith('/auth/me')) {
         return jsonResponse(seeded.user);
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonResponse({
           totalProperties: 1,
           totalRooms: 0,
@@ -153,7 +153,6 @@ describe('Startup Performance, Timeouts & Progressive Loading', () => {
       })
     );
 
-    const pendingProperties = createDeferred<Response>();
     const pendingRooms = createDeferred<Response>();
 
     globalThis.fetch = jest.fn((url: string) => {
@@ -167,7 +166,7 @@ describe('Startup Performance, Timeouts & Progressive Loading', () => {
           active: true,
         });
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonResponse({
           totalProperties: 1,
           totalRooms: 2,
@@ -197,9 +196,6 @@ describe('Startup Performance, Timeouts & Progressive Loading', () => {
           kycVerified: true,
         });
       }
-      if (url.includes('/properties/search')) {
-        return pendingProperties.promise;
-      }
       if (url.includes('/rooms/search')) {
         return pendingRooms.promise;
       }
@@ -212,14 +208,11 @@ describe('Startup Performance, Timeouts & Progressive Loading', () => {
 
     const screen = render(<App />);
 
-    // Dashboard renders BEFORE pendingProperties and pendingRooms resolve!
+    // Dashboard renders while noncritical room data is still pending.
     expect(await screen.findByText('Instant Owner Dashboard')).toBeTruthy();
     expect(screen.getByText('3/4')).toBeTruthy();
 
     await act(async () => {
-      pendingProperties.resolve(
-        rawJsonResponse({ items: [], page: 0, size: 12, totalElements: 0, totalPages: 0, hasNext: false, hasPrevious: false })
-      );
       pendingRooms.resolve(
         rawJsonResponse({ items: [], page: 0, size: 12, totalElements: 0, totalPages: 0, hasNext: false, hasPrevious: false })
       );
@@ -263,7 +256,7 @@ describe('Startup Performance, Timeouts & Progressive Loading', () => {
       if (url.endsWith('/auth/me')) {
         return jsonResponse(currentFetchUser);
       }
-      if (url.endsWith('/owners/dashboard')) {
+      if (url.includes('/owners/dashboard')) {
         return jsonResponse({
           totalProperties: 1,
           totalRooms: 0,

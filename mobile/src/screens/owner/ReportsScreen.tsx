@@ -26,8 +26,8 @@ const PRIORITIES: { value: AnnouncementPriority; label: string }[] = [
 export const ReportsScreen: React.FC = () => {
   const {
     dashboardStats,
-    properties,
-    rooms,
+    ownerProperties,
+    selectedProperty,
     announcements,
     announcementsMeta,
     loading,
@@ -45,7 +45,7 @@ export const ReportsScreen: React.FC = () => {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [priority, setPriority] = useState<AnnouncementPriority>('IMPORTANT');
-  const [selectedPropId, setSelectedPropId] = useState<string>('ALL');
+  const [selectedPropId, setSelectedPropId] = useState<string>(selectedProperty?.id ?? 'ALL');
   const [searchAnn, setSearchAnn] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -72,7 +72,7 @@ export const ReportsScreen: React.FC = () => {
 
   return (
     <AppScreen refreshing={refreshing} onRefresh={refreshAll}>
-      <SectionHeader title="Portfolio Reports & Occupancy" />
+      <SectionHeader title="Reports & analytics" />
 
       {error ? <ErrorBanner message={error} onDismiss={clearError} /> : null}
       {feedback ? (
@@ -97,32 +97,15 @@ export const ReportsScreen: React.FC = () => {
         />
       </View>
 
-      <SectionHeader title="Property-Wise Bed Occupancy" />
-      {properties.length === 0 ? (
-        <EmptyState
-          iconName="analytics-outline"
-          title="No Properties to Report"
-          message="Add PG properties and rooms to monitor floor-by-floor occupancy."
-        />
-      ) : (
-        properties.map((prop) => {
-          const propRooms = rooms.filter((r) => r.propertyId === prop.id);
-          const totalBeds = propRooms.reduce((acc, r) => acc + r.totalBeds, 0);
-          const occupiedBeds = propRooms.reduce((acc, r) => acc + r.occupiedBeds, 0);
-          const rate = totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
-          return (
-            <AppCard key={prop.id} style={styles.propReportCard}>
-              <View style={styles.headerRow}>
-                <Text style={TYPOGRAPHY.h3}>{prop.name}</Text>
-                <StatusBadge label={`${rate}% Occupied`} tone="accent" />
-              </View>
-              <Text style={TYPOGRAPHY.caption}>
-                {propRooms.length} rooms | {occupiedBeds}/{totalBeds} beds occupied | {prop.city}
-              </Text>
-            </AppCard>
-          );
-        })
-      )}
+      <SectionHeader title="Bed availability" />
+      {dashboardStats ? (
+        <AppCard style={styles.propReportCard}>
+          <Text style={TYPOGRAPHY.h3}>{selectedProperty?.name ?? 'Portfolio'}</Text>
+          <Text style={TYPOGRAPHY.body}>
+            {dashboardStats.totalRooms} rooms · {dashboardStats.occupiedBeds} occupied · {dashboardStats.vacantBeds} vacant
+          </Text>
+        </AppCard>
+      ) : null}
 
       <SectionHeader
         title="Announcements Notice Board"
@@ -136,7 +119,7 @@ export const ReportsScreen: React.FC = () => {
           <FilterChips
             options={[
               { value: 'ALL', label: 'All PGs' },
-              ...properties.map((p) => ({ value: p.id, label: p.name })),
+              ...ownerProperties.map((p) => ({ value: p.id, label: p.name })),
             ]}
             selectedValue={selectedPropId}
             onSelect={setSelectedPropId}

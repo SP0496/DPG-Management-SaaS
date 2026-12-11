@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { RouteProp, useRoute } from '@react-navigation/native';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { AppInput } from '../../components/AppInput';
@@ -12,7 +11,6 @@ import { LoadingView } from '../../components/LoadingView';
 import { SectionHeader } from '../../components/SectionHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { usePortalData } from '../../context/PortalDataContext';
-import { OwnerStackParamList } from '../../navigation/OwnerNavigator';
 import { COLORS } from '../../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { BedStatus, SharingType } from '../../types/domain';
@@ -27,10 +25,9 @@ const SHARING_OPTIONS: { value: SharingType; label: string }[] = [
 ];
 
 export const RoomsBedsScreen: React.FC = () => {
-  const route = useRoute<RouteProp<OwnerStackParamList, 'RoomsBeds'>>();
-  const routePropertyId = route.params?.propertyId;
   const {
-    properties,
+    selectedProperty,
+    dashboardStats,
     rooms,
     roomsMeta,
     loading,
@@ -46,32 +43,16 @@ export const RoomsBedsScreen: React.FC = () => {
     deleteBed,
   } = usePortalData();
 
-  const [selectedPropertyId, setSelectedPropertyId] = useState<string>(routePropertyId || 'ALL');
   const [selectedFloor, setSelectedFloor] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddRoom, setShowAddRoom] = useState(false);
 
-  const [newRoomPropertyId, setNewRoomPropertyId] = useState(routePropertyId || '');
   const [roomNumber, setRoomNumber] = useState('');
   const [floorNumber, setFloorNumber] = useState('1');
   const [sharingType, setSharingType] = useState<SharingType>('DOUBLE');
   const [baseRent, setBaseRent] = useState('9000');
   const [newBedCodes, setNewBedCodes] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
-
-  useEffect(() => {
-    setSelectedPropertyId(routePropertyId || 'ALL');
-    setNewRoomPropertyId(routePropertyId || '');
-    fetchRooms({ propertyId: routePropertyId, page: 0 }).catch(() => undefined);
-  }, [routePropertyId, fetchRooms]);
-
-  const propertyOptions = useMemo(
-    () => [
-      { value: 'ALL', label: 'All PGs' },
-      ...properties.map((p) => ({ value: p.id, label: p.name })),
-    ],
-    [properties]
-  );
 
   const floorOptions = useMemo(() => {
     const distinctFloors = Array.from(new Set(rooms.map((r) => r.floorNumber))).sort((a, b) => a - b);
@@ -80,9 +61,8 @@ export const RoomsBedsScreen: React.FC = () => {
     return items;
   }, [rooms]);
 
-  const applyFilter = async (propId: string, floorStr: string, query: string) => {
+  const applyFilter = async (floorStr: string, query: string) => {
     await fetchRooms({
-      propertyId: propId === 'ALL' ? undefined : propId,
       floorNumber: floorStr === 'ALL' ? undefined : Number(floorStr),
       search: query.trim() || undefined,
       page: 0,
@@ -90,9 +70,7 @@ export const RoomsBedsScreen: React.FC = () => {
   };
 
   const handleCreateRoom = async () => {
-    const targetPropertyId =
-      newRoomPropertyId ||
-      (selectedPropertyId !== 'ALL' ? selectedPropertyId : properties[0]?.id);
+    const targetPropertyId = selectedProperty?.id;
     if (!targetPropertyId) {
       setFeedback('Create a PG property first before adding rooms.');
       return;
@@ -142,10 +120,19 @@ export const RoomsBedsScreen: React.FC = () => {
   return (
     <AppScreen refreshing={refreshing} onRefresh={refreshAll}>
       <SectionHeader
-        title="Rooms & Beds (Floor-Wise)"
+        title="Rooms & beds"
         actionLabel={showAddRoom ? 'Close Form' : 'Add Room'}
         onActionPress={() => setShowAddRoom((prev) => !prev)}
       />
+
+      {selectedProperty && dashboardStats ? (
+        <AppCard style={styles.searchCard}>
+          <Text style={TYPOGRAPHY.h3}>Bed availability</Text>
+          <Text style={TYPOGRAPHY.body}>
+            {dashboardStats.occupiedBeds} occupied · {dashboardStats.vacantBeds} vacant · {dashboardStats.maintenanceBeds} unavailable
+          </Text>
+        </AppCard>
+      ) : null}
 
       {error ? <ErrorBanner message={error} onDismiss={clearError} /> : null}
       {feedback ? (
@@ -155,20 +142,11 @@ export const RoomsBedsScreen: React.FC = () => {
       ) : null}
 
       <FilterChips
-        options={propertyOptions}
-        selectedValue={selectedPropertyId}
-        onSelect={(val) => {
-          setSelectedPropertyId(val);
-          applyFilter(val, selectedFloor, searchQuery);
-        }}
-      />
-
-      <FilterChips
         options={floorOptions}
         selectedValue={selectedFloor}
         onSelect={(val) => {
           setSelectedFloor(val);
-          applyFilter(selectedPropertyId, val, searchQuery);
+          applyFilter(val, searchQuery);
         }}
       />
 
@@ -182,20 +160,13 @@ export const RoomsBedsScreen: React.FC = () => {
         <AppButton
           label="Apply Room Filter"
           variant="secondary"
-          onPress={() => applyFilter(selectedPropertyId, selectedFloor, searchQuery)}
+          onPress={() => applyFilter(selectedFloor, searchQuery)}
         />
       </AppCard>
 
       {showAddRoom ? (
         <AppCard highlighted style={styles.formCard}>
           <Text style={TYPOGRAPHY.h2}>Add Floor-Wise Room</Text>
-          {properties.length > 0 ? (
-            <FilterChips
-              options={properties.map((p) => ({ value: p.id, label: p.name }))}
-              selectedValue={newRoomPropertyId || properties[0].id}
-              onSelect={setNewRoomPropertyId}
-            />
-          ) : null}
           <FilterChips
             options={SHARING_OPTIONS}
             selectedValue={sharingType}
@@ -312,7 +283,6 @@ export const RoomsBedsScreen: React.FC = () => {
           variant="secondary"
           onPress={() =>
             fetchRooms({
-              propertyId: selectedPropertyId === 'ALL' ? undefined : selectedPropertyId,
               floorNumber: selectedFloor === 'ALL' ? undefined : Number(selectedFloor),
               search: searchQuery.trim() || undefined,
               page: roomsMeta.page + 1,

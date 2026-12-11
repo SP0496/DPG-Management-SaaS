@@ -11,6 +11,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import java.util.UUID;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -24,8 +27,8 @@ public class OwnerDashboardController {
 
     @GetMapping("/dashboard")
     @Operation(summary = "Get live portfolio occupancy, residents, invoices, collections, and complaints statistics")
-    public ResponseEntity<ApiResponse<OwnerDashboardResponse>> getDashboard() {
-        OwnerDashboardResponse response = ownerDashboardService.getDashboardStats(TenantContext.currentUserId());
+    public ResponseEntity<ApiResponse<OwnerDashboardResponse>> getDashboard(@RequestParam(required = false) UUID propertyId) {
+        OwnerDashboardResponse response = ownerDashboardService.getDashboardStats(TenantContext.currentUserId(), propertyId);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 }

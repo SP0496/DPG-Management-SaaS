@@ -120,13 +120,18 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public PagedResponse<PaymentResponse> searchPayments(
-            UUID userId, Role role, PaymentMethod paymentMethod, String search, int page, int size) {
+            UUID userId, Role role, UUID propertyId, PaymentMethod paymentMethod, String search, int page, int size) {
         List<Payment> payments = role == Role.OWNER
                 ? paymentRepository.findAllByOwnerIdOrderByCreatedAtDesc(userId)
                 : paymentRepository.findAllByResidentIdOrderByCreatedAtDesc(userId);
         String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
 
+        var invoiceIds = propertyId == null || role != Role.OWNER ? null
+                : invoiceRepository.findAllByOwnerIdOrderByDueDateDesc(userId).stream()
+                        .filter(invoice -> propertyId.equals(invoice.getPropertyId()))
+                        .map(RentInvoice::getId).collect(Collectors.toSet());
         List<PaymentResponse> filtered = payments.stream()
+                .filter(payment -> invoiceIds == null || invoiceIds.contains(payment.getInvoiceId()))
                 .filter(p -> paymentMethod == null || p.getPaymentMethod() == paymentMethod)
                 .filter(p -> normalizedSearch.isEmpty()
                         || (p.getReferenceNumber() != null

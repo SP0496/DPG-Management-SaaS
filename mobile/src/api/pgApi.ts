@@ -48,7 +48,8 @@ import {
 
 export const pgApi = {
   // Owner Profile & Live Dashboard
-  getOwnerDashboard: () => apiRequest<OwnerDashboardStats>('/owners/dashboard'),
+  getOwnerDashboard: (propertyId?: string) =>
+    apiRequest<OwnerDashboardStats>(`/owners/dashboard${buildQueryString({ propertyId })}`),
   getOwnerProfile: () => apiRequest<OwnerProfile>('/owners/me'),
   updateOwnerProfile: (payload: {
     businessName: string;
@@ -139,6 +140,8 @@ export const pgApi = {
 
   // Residents Directory, Onboarding, KYC & Secure Invitations
   searchResidents: (params: {
+    propertyId?: string;
+    unassignedOnly?: boolean;
     kycVerified?: boolean;
     search?: string;
     page?: number;
@@ -166,6 +169,7 @@ export const pgApi = {
       body: payload ?? { expiresInHours: 72 },
     }),
   searchInvitations: (params: {
+    propertyId?: string;
     status?: InvitationStatus;
     search?: string;
     page?: number;
@@ -242,6 +246,7 @@ export const pgApi = {
 
   // Cash & Manual Payments
   searchPayments: (params: {
+    propertyId?: string;
     paymentMethod?: PaymentMethod;
     search?: string;
     page?: number;
@@ -317,8 +322,8 @@ export const pgApi = {
     apiBlobRequest(`/payments/gateway/orders/${orderId}/invoice/pdf${inline ? '?inline=true' : ''}`),
   downloadGatewayOrderReceiptPdf: (orderId: string, inline = false) =>
     apiBlobRequest(`/payments/gateway/orders/${orderId}/receipt/pdf${inline ? '?inline=true' : ''}`),
-  listPaymentDocuments: () =>
-    apiRequest<PaymentDocumentItem[]>('/payments/documents'),
+  listPaymentDocuments: (propertyId?: string) =>
+    apiRequest<PaymentDocumentItem[]>(`/payments/documents${buildQueryString({ propertyId })}`),
   listPaymentDocumentsForPayment: (paymentId: string) =>
     apiRequest<PaymentDocumentItem[]>(`/payments/documents/by-payment/${paymentId}`),
   listPaymentDocumentsForOrder: (orderId: string) =>
@@ -351,7 +356,8 @@ export const pgApi = {
       method: 'POST',
       body: payload,
     }),
-  listGatewayOrders: () => apiRequest<GatewayPaymentOrder[]>('/payments/gateway/orders'),
+  listGatewayOrders: (propertyId?: string) =>
+    apiRequest<GatewayPaymentOrder[]>(`/payments/gateway/orders${buildQueryString({ propertyId })}`),
   getGatewayOrder: (orderId: string, sync = true) =>
     apiRequest<GatewayPaymentOrder>(`/payments/gateway/orders/${orderId}?sync=${sync ? 'true' : 'false'}`),
   syncGatewayOrder: (orderId: string) =>
@@ -461,7 +467,8 @@ export const pgApi = {
     }),
 
   // Fixed-Rent Revision Agreements
-  listRentRevisions: () => apiRequest<RentRevisionItem[]>('/bookings/rent-revisions'),
+  listRentRevisions: (propertyId?: string) =>
+    apiRequest<RentRevisionItem[]>(`/bookings/rent-revisions${buildQueryString({ propertyId })}`),
   proposeRentRevision: (
     bookingId: string,
     payload: { proposedMonthlyRent: number; effectiveDate: string; reason?: string }

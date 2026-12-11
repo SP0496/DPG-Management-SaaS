@@ -77,8 +77,8 @@ class EasebuzzGatewayPaymentIntegrationTest extends AbstractIntegrationTest {
         createBooking(owner1, res1.path("userId").asText(), bed1Id, 11000);
         createBooking(owner1, res2.path("userId").asText(), bed2Id, 11000);
 
-        AuthSession res1Session = authenticateWithFirebase("uid-ananya", "+919877000001", null, null, null);
-        AuthSession res2Session = authenticateWithFirebase("uid-rohan", "+919877000002", null, null, null);
+        AuthSession res1Session = authenticateEstablishedResident("uid-ananya", "+919877000001", null);
+        AuthSession res2Session = authenticateEstablishedResident("uid-rohan", "+919877000002", null);
 
         LocalDate billingMonth = LocalDate.now().withDayOfMonth(1);
         MvcResult genRes = mockMvc.perform(post("/invoices/generate-monthly")

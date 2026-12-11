@@ -175,10 +175,17 @@ public class PaymentDocumentService {
 
     @Transactional(readOnly = true)
     public List<PaymentDocumentResponse> listDocuments(UUID userId, Role role) {
+        return listDocuments(userId, role, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentDocumentResponse> listDocuments(UUID userId, Role role, UUID propertyId) {
         List<PaymentDocument> docs = role == Role.OWNER
                 ? documentRepository.findAllByOwnerIdOrderByGeneratedAtDesc(userId)
                 : documentRepository.findAllByResidentIdOrderByGeneratedAtDesc(userId);
-        return docs.stream().map(d -> PaymentDocumentResponse.from(d, buildFilename(d))).toList();
+        return docs.stream()
+                .filter(item -> propertyId == null || role != Role.OWNER || propertyId.equals(item.getPropertyId()))
+                .map(d -> PaymentDocumentResponse.from(d, buildFilename(d))).toList();
     }
 
     @Transactional(readOnly = true)
