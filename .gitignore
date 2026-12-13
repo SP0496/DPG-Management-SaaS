@@ -126,3 +126,5 @@ backups/
 *.dump
 *.backup
 *.sql.gz
+
+!mobile/android/gradle/wrapper/gradle-wrapper.jar

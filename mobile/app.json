@@ -26,6 +26,14 @@
       "permissions": [
         "android.permission.POST_NOTIFICATIONS"
       ]
+    },
+    "extra": {
+      "apiBaseUrl": "http://10.0.2.2:8080/api/v1",
+      "authProvider": "backend",
+      "firebaseConfigured": true,
+      "eas": {
+        "projectId": "603b668a-3c17-4629-b58e-527a57cf9d72"
+      }
     }
   }
 }
