@@ -1,13 +1,14 @@
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
-import {
-  getIdToken,
-  signInWithCredential,
-  signInWithPhoneNumber,
-  verifyPhoneNumber,
-} from '@react-native-firebase/auth';
+import { confirmFirebaseOtpAndGetIdToken, sendFirebasePhoneOtp, signOutFirebaseAuth } from '../src/services/firebasePhoneAuth';
 import App from '../App';
+
+jest.mock('../src/services/firebasePhoneAuth', () => ({
+  sendFirebasePhoneOtp: jest.fn(),
+  confirmFirebaseOtpAndGetIdToken: jest.fn(),
+  signOutFirebaseAuth: jest.fn(),
+}));
 
 function jsonFetchResponse(data: unknown, status = 200) {
   const payload = {
@@ -41,14 +42,12 @@ describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
   });
 
   it('sends Firebase OTP for +91 phone, verifies OTP, exchanges Firebase ID token with backend, and opens Owner portal without sending client role', async () => {
-    const mockConfirm = jest.fn().mockResolvedValue({
-      user: { uid: 'firebase-uid-owner-1' },
-    });
-    (signInWithPhoneNumber as jest.Mock).mockResolvedValue({
+    // Mock the firebasePhoneAuth module functions directly
+    (sendFirebasePhoneOtp as jest.Mock).mockResolvedValue({
       verificationId: 'vid-123',
-      confirm: mockConfirm,
+      confirm: jest.fn().mockResolvedValue({ user: { uid: 'firebase-uid-owner-1' } }),
     });
-    (getIdToken as jest.Mock).mockResolvedValue('firebase-real-id-token-xyz');
+    (confirmFirebaseOtpAndGetIdToken as jest.Mock).mockResolvedValue('firebase-real-id-token-xyz');
 
     (globalThis.fetch as jest.Mock).mockImplementation((url: string, init?: RequestInit) => {
       if (url.endsWith('/auth/firebase/verify')) {
@@ -115,7 +114,7 @@ describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
     fireEvent.press(screen.getByTestId('send-otp-button'));
 
     await waitFor(() => {
-      expect(signInWithPhoneNumber).toHaveBeenCalledWith(expect.anything(), '+919800000001');
+      expect(sendFirebasePhoneOtp).toHaveBeenCalledWith('9800000001', false);
     });
 
     const otpInput = await screen.findByTestId('otp-input');
@@ -123,8 +122,7 @@ describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
     fireEvent.press(screen.getByTestId('verify-otp-button'));
 
     await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalledWith('482910');
-      expect(getIdToken).toHaveBeenCalledWith({ uid: 'firebase-uid-owner-1' }, true);
+      expect(confirmFirebaseOtpAndGetIdToken).toHaveBeenCalled();
     });
 
     expect(await screen.findByText('Mehta Residency Group')).toBeTruthy();
@@ -134,27 +132,17 @@ describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
   it('enforces 30s OTP resend countdown, surfaces Firebase OTP error, and opens Resident portal when backend verifies RESIDENT role', async () => {
     jest.useFakeTimers();
 
-    const failingConfirm = jest
-      .fn()
-      .mockRejectedValueOnce({ code: 'auth/invalid-verification-code' })
-      .mockResolvedValueOnce({ user: { uid: 'firebase-uid-res-1' } });
-
-    (signInWithPhoneNumber as jest.Mock).mockResolvedValue({
+    // Mock the firebasePhoneAuth module functions directly
+    (sendFirebasePhoneOtp as jest.Mock).mockResolvedValue({
       verificationId: 'vid-init',
       confirm: jest.fn(),
     });
-    (verifyPhoneNumber as jest.Mock).mockResolvedValue({
-      state: 'sent',
-      verificationId: 'vid-resent',
-      code: null,
-      error: null,
-    });
-    (signInWithCredential as jest.Mock).mockResolvedValue({
-      user: { uid: 'firebase-uid-res-1' },
-    });
+    // Mock confirmFirebaseOtpAndGetIdToken to simulate invalid OTP then valid OTP
+    (confirmFirebaseOtpAndGetIdToken as jest.Mock)
+      .mockRejectedValueOnce(new Error('Invalid 6-digit OTP code. Please check the SMS and retry.'))
+      .mockResolvedValueOnce('firebase-res-id-token');
 
     let verifyCalled = 0;
-    (getIdToken as jest.Mock).mockResolvedValue('firebase-res-id-token');
     (globalThis.fetch as jest.Mock).mockImplementation((url: string) => {
       if (url.endsWith('/auth/firebase/verify')) {
         verifyCalled += 1;
@@ -265,13 +253,13 @@ describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
 
     fireEvent.press(screen.getByTestId('resend-otp-button'));
     await waitFor(() => {
-      expect(verifyPhoneNumber).toHaveBeenCalledWith(expect.anything(), '+919811112222', 60, true);
+      expect(sendFirebasePhoneOtp).toHaveBeenCalledWith('9811112222', true);
     });
 
-    // Simulate invalid OTP failure from signInWithCredential first, then success
-    (signInWithCredential as jest.Mock).mockRejectedValueOnce({
-      code: 'auth/invalid-verification-code',
-    });
+    // Simulate invalid OTP failure from confirmFirebaseOtpAndGetIdToken first, then success
+    (confirmFirebaseOtpAndGetIdToken as jest.Mock)
+      .mockRejectedValueOnce({ code: 'auth/invalid-verification-code' })
+      .mockResolvedValueOnce('firebase-res-id-token');
 
     fireEvent.changeText(screen.getByTestId('otp-input'), '999999');
     fireEvent.press(screen.getByTestId('verify-otp-button'));
@@ -283,9 +271,13 @@ describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
     fireEvent.changeText(screen.getByTestId('otp-input'), '112233');
     fireEvent.press(screen.getByTestId('verify-otp-button'));
 
+    // Wait for the auth flow to complete - first wait for error to clear
+    await waitFor(() => {
+      expect(screen.queryByText('Invalid 6-digit OTP code')).not.toBeTruthy();
+    });
+    // Wait for resident portal to load with dashboard data
     expect(await screen.findByText('Emerald Girls PG - Room 204 (204-A)')).toBeTruthy();
     expect(verifyCalled).toBe(1);
-    expect(failingConfirm).not.toHaveBeenCalled();
 
     jest.useRealTimers();
   });

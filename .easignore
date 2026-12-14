@@ -140,3 +140,11 @@ backups/
 
 # Exclude all local EAS diagnostic archives
 /mobile/eas-archive-check*/
+
+# Allow Android Firebase client configuration for EAS
+!mobile/google-services.json
+!mobile/android/app/google-services.json
+
+# Exclude generated Android native build intermediates
+mobile/android/app/.cxx/
+mobile/android/app/.externalNativeBuild/

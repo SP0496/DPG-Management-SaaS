@@ -1,3 +1,4 @@
+
 # ==============================================================================
 # PG-Management-SaaS Root .gitignore
 # Strict security-first exclusions to prevent secret leakage and repository bloat
@@ -127,4 +128,9 @@ backups/
 *.backup
 *.sql.gz
 
+# --- Android Gradle Wrapper ---
 !mobile/android/gradle/wrapper/gradle-wrapper.jar
+
+# --- Local Claude instructions (do not publish) ---
+/CLAUDE.md
+/karpathy-CLAUDE.md
