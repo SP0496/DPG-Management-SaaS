@@ -1,3 +1,4 @@
+import 'react-native-gesture-handler';
 import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -12,7 +13,7 @@ const AppContent: React.FC = () => {
   const resident = user?.role === 'RESIDENT';
   return (
     <SecurityProvider isAuthenticated={isAuthenticated}>
-      <PortalDataProvider key={user ? `${user.role}:${user.id}` : 'signed-out'}>
+      <PortalDataProvider>
         <StatusBar style={resident ? 'light' : 'dark'}
           backgroundColor={resident ? COLORS.midnightNavy : COLORS.iceBlue} />
         <RootNavigator />

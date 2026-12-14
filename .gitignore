@@ -126,3 +126,7 @@ backups/
 *.dump
 *.backup
 *.sql.gz
+
+# Local Claude instructions (do not publish)
+/CLAUDE.md
+/karpathy-CLAUDE.md
