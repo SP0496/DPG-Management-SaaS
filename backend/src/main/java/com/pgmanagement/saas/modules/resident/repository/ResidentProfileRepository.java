@@ -60,11 +60,11 @@ public interface ResidentProfileRepository extends JpaRepository<ResidentProfile
 
     // Unassigned means no qualifying booking or pending invitation at ANY property.
     @Query(WITH_ACCOUNT + FILTERS + """
-            and (case when exists (
-                select 1 from Booking b where b.ownerId = :ownerId and b.residentId = p.userId
+            and (case when p.userId in (
+                select b.residentId from Booking b where b.ownerId = :ownerId
                   and b.status in (ACTIVE, NOTICE_GIVEN) and (:unassigned = true or b.propertyId = :propertyId)
-            ) or exists (
-                select 1 from ResidentInvitation i where i.ownerId = :ownerId and i.residentUserId = p.userId
+            ) or p.userId in (
+                select i.residentUserId from ResidentInvitation i where i.ownerId = :ownerId
                   and i.status = PENDING and i.propertyId is not null
                   and (:unassigned = true or i.propertyId = :propertyId)
             ) then true else false end) <> :unassigned
