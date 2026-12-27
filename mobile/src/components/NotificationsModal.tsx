@@ -1,5 +1,5 @@
 import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, FlatList, StyleSheet, Text, View } from 'react-native';
 import { AppButton } from './AppButton';
 import { AppCard } from './AppCard';
 import { EmptyState } from './EmptyState';
@@ -51,48 +51,49 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={styles.scroll}>
-          {notifications.length === 0 ? (
+        <FlatList
+          data={notifications}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.scroll}
+          ListEmptyComponent={
             <EmptyState
               iconName="notifications-outline"
               title="No Notifications"
               message="Payment verification alerts, rent invoices, and status updates appear here."
             />
-          ) : (
-            notifications.map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={async () => {
-                  if (!item.read) {
-                    await onMarkRead(item.id);
-                  }
-                  if (onOpenNotificationTarget) {
-                    onClose();
-                    onOpenNotificationTarget(item);
-                  }
-                }}
-              >
-                <AppCard highlighted={!item.read} style={styles.card}>
-                  <View style={styles.rowBetween}>
-                    <Text style={TYPOGRAPHY.h3}>{item.title}</Text>
-                    <StatusBadge
-                      label={item.read ? 'READ' : 'UNREAD'}
-                      tone={item.read ? 'navy' : 'accent'}
-                    />
-                  </View>
-                  <Text style={TYPOGRAPHY.body}>{item.body}</Text>
-                  <View style={styles.rowBetween}>
-                    <Text style={TYPOGRAPHY.caption}>{item.type}</Text>
-                    <Text style={TYPOGRAPHY.caption}>{formatDateShort(item.createdAt)}</Text>
-                  </View>
-                  {item.transactionSubmissionId ? (
-                    <Text style={styles.navHint}>Tap to open linked payment submission</Text>
-                  ) : null}
-                </AppCard>
-              </Pressable>
-            ))
+          }
+          renderItem={({ item }) => (
+            <Pressable
+              onPress={async () => {
+                if (!item.read) {
+                  await onMarkRead(item.id);
+                }
+                if (onOpenNotificationTarget) {
+                  onClose();
+                  onOpenNotificationTarget(item);
+                }
+              }}
+            >
+              <AppCard highlighted={!item.read} style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={TYPOGRAPHY.h3}>{item.title}</Text>
+                  <StatusBadge
+                    label={item.read ? 'READ' : 'UNREAD'}
+                    tone={item.read ? 'navy' : 'accent'}
+                  />
+                </View>
+                <Text style={TYPOGRAPHY.body}>{item.body}</Text>
+                <View style={styles.rowBetween}>
+                  <Text style={TYPOGRAPHY.caption}>{item.type}</Text>
+                  <Text style={TYPOGRAPHY.caption}>{formatDateShort(item.createdAt)}</Text>
+                </View>
+                {item.transactionSubmissionId ? (
+                  <Text style={styles.navHint}>Tap to open linked payment submission</Text>
+                ) : null}
+              </AppCard>
+            </Pressable>
           )}
-        </ScrollView>
+        />
       </View>
     </Modal>
   );
