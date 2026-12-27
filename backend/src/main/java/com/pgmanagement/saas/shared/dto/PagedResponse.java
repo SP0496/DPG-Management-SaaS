@@ -3,6 +3,7 @@ package com.pgmanagement.saas.shared.dto;
 import lombok.Builder;
 import lombok.Data;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
 import java.util.Collections;
 import java.util.List;
@@ -20,6 +21,10 @@ public class PagedResponse<T> {
     private boolean hasNext;
     private boolean hasPrevious;
 
+    public static PageRequest request(int page, int size) {
+        return PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)));
+    }
+
     public static <S, T> PagedResponse<T> from(Page<S> pageData, Function<S, T> mapper) {
         List<T> mapped = pageData.getContent().stream().map(mapper).toList();
         return PagedResponse.<T>builder()
@@ -29,7 +34,7 @@ public class PagedResponse<T> {
                 .totalElements(pageData.getTotalElements())
                 .totalPages(pageData.getTotalPages())
                 .hasNext(pageData.hasNext())
-                .hasPrevious(pageData.hasPrevious())
+                .hasPrevious(pageData.hasPrevious() && pageData.getTotalElements() > 0)
                 .build();
     }
 

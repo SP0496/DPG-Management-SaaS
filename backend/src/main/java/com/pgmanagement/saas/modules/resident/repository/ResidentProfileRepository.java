@@ -1,7 +1,11 @@
 package com.pgmanagement.saas.modules.resident.repository;
 
 import com.pgmanagement.saas.modules.resident.entity.ResidentProfile;
+import com.pgmanagement.saas.modules.users.entity.User;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +18,43 @@ public interface ResidentProfileRepository extends JpaRepository<ResidentProfile
     Optional<ResidentProfile> findByIdAndOwnerId(UUID id, UUID ownerId);
 
     List<ResidentProfile> findAllByOwnerId(UUID ownerId);
+
+    interface ResidentRow {
+        ResidentProfile getProfile();
+        User getAccount();
+    }
+
+    String WITH_ACCOUNT = """
+            select p as profile, u as account from ResidentProfile p
+            left join User u on u.id = p.userId
+            where p.ownerId = :ownerId
+            """;
+    String FILTERS = """
+            and (:verified is null or p.kycVerified = :verified)
+            and (:term = '' or locate(:term, lower(u.fullName)) > 0
+                or locate(:term, lower(u.phone)) > 0 or locate(:term, lower(p.occupation)) > 0)
+            """;
+    String BY_NAME = " order by lower(u.fullName) nulls last, p.id";
+
+    @Query(WITH_ACCOUNT)
+    List<ResidentRow> listWithAccounts(UUID ownerId);
+
+    @Query(WITH_ACCOUNT + FILTERS + BY_NAME)
+    Page<ResidentRow> search(UUID ownerId, Boolean verified, String term, Pageable pageable);
+
+    // Unassigned means no qualifying booking or pending invitation at ANY property.
+    @Query(WITH_ACCOUNT + FILTERS + """
+            and (case when exists (
+                select 1 from Booking b where b.ownerId = :ownerId and b.residentId = p.userId
+                  and b.status in (ACTIVE, NOTICE_GIVEN) and (:unassigned = true or b.propertyId = :propertyId)
+            ) or exists (
+                select 1 from ResidentInvitation i where i.ownerId = :ownerId and i.residentUserId = p.userId
+                  and i.status = PENDING and i.propertyId is not null
+                  and (:unassigned = true or i.propertyId = :propertyId)
+            ) then true else false end) <> :unassigned
+            """ + BY_NAME)
+    Page<ResidentRow> searchByAssignment(UUID ownerId, UUID propertyId, boolean unassigned, Boolean verified,
+                                         String term, Pageable pageable);
 
     boolean existsByUserId(UUID userId);
 }

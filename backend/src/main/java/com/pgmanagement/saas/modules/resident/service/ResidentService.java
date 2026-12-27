@@ -19,11 +19,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.pgmanagement.saas.modules.booking.entity.BookingStatus;
-import com.pgmanagement.saas.modules.booking.repository.BookingRepository;
-import com.pgmanagement.saas.modules.resident.repository.ResidentInvitationRepository;
-import java.util.HashSet;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -35,8 +30,6 @@ public class ResidentService {
 
     private final ResidentProfileRepository residentProfileRepository;
     private final UserRepository userRepository;
-    private final BookingRepository bookingRepository;
-    private final ResidentInvitationRepository invitationRepository;
     private final SecurityProperties securityProperties;
 
     @Transactional
@@ -135,48 +128,21 @@ public class ResidentService {
 
     @Transactional(readOnly = true)
     public List<ResidentProfileResponse> listResidentsByOwner(UUID ownerId) {
-        return residentProfileRepository.findAllByOwnerId(ownerId)
-                .stream()
-                .map(profile -> ResidentProfileResponse.from(
-                        profile,
-                        userRepository.findById(profile.getUserId()).orElse(null)))
+        return residentProfileRepository.listWithAccounts(ownerId).stream()
+                .map(row -> ResidentProfileResponse.from(row.getProfile(), row.getAccount()))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public PagedResponse<ResidentProfileResponse> searchResidentsByOwner(
             UUID ownerId, UUID propertyId, boolean unassignedOnly, Boolean kycVerified, String search, int page, int size) {
-        var assigned = new HashSet<UUID>();
-        if (propertyId != null || unassignedOnly) {
-            bookingRepository.findAllByOwnerId(ownerId).stream()
-                    .filter(booking -> booking.getStatus() == BookingStatus.ACTIVE
-                            || booking.getStatus() == BookingStatus.NOTICE_GIVEN)
-                    .filter(booking -> unassignedOnly || propertyId.equals(booking.getPropertyId()))
-                    .forEach(booking -> assigned.add(booking.getResidentId()));
-            invitationRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId).stream()
-                    .filter(invite -> invite.getStatus() == com.pgmanagement.saas.modules.resident.entity.InvitationStatus.PENDING)
-                    .filter(invite -> invite.getPropertyId() != null)
-                    .filter(invite -> unassignedOnly || propertyId.equals(invite.getPropertyId()))
-                    .forEach(invite -> assigned.add(invite.getResidentUserId()));
-        }
-        String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
-        List<ResidentProfileResponse> filtered = residentProfileRepository.findAllByOwnerId(ownerId)
-                .stream()
-                .filter(profile -> unassignedOnly ? !assigned.contains(profile.getUserId())
-                        : propertyId == null || assigned.contains(profile.getUserId()))
-                .map(profile -> ResidentProfileResponse.from(
-                        profile,
-                        userRepository.findById(profile.getUserId()).orElse(null)))
-                .filter(item -> kycVerified == null || item.isKycVerified() == kycVerified)
-                .filter(item -> normalizedSearch.isEmpty()
-                        || (item.getFullName() != null && item.getFullName().toLowerCase(Locale.ROOT).contains(normalizedSearch))
-                        || (item.getPhone() != null && item.getPhone().toLowerCase(Locale.ROOT).contains(normalizedSearch))
-                        || (item.getOccupation() != null && item.getOccupation().toLowerCase(Locale.ROOT).contains(normalizedSearch)))
-                .sorted(Comparator.comparing(
-                        ResidentProfileResponse::getFullName,
-                        Comparator.nullsLast(String::compareToIgnoreCase)))
-                .toList();
-        return PagedResponse.ofList(filtered, page, size);
+        var request = PagedResponse.request(page, size);
+        String term = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+        var rows = propertyId == null && !unassignedOnly
+                ? residentProfileRepository.search(ownerId, kycVerified, term, request)
+                : residentProfileRepository.searchByAssignment(ownerId, propertyId, unassignedOnly,
+                        kycVerified, term, request);
+        return PagedResponse.from(rows, row -> ResidentProfileResponse.from(row.getProfile(), row.getAccount()));
     }
 
     private void applyOptionalProfileFields(ResidentProfile profile, OnboardResidentRequest request) {
