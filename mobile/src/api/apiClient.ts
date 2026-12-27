@@ -38,6 +38,7 @@ let tokenHooks: TokenStoreHooks | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
 
 export function registerApiAuthHooks(hooks: TokenStoreHooks | null): void {
+  clearReads();
   tokenHooks = hooks;
 }
 
@@ -92,6 +93,7 @@ async function fetchWithTimeout(
 async function performTokenRefresh(
   timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS
 ): Promise<string | null> {
+  clearReads();
   if (!tokenHooks) return null;
   const refreshToken = tokenHooks.getRefreshToken();
   if (!refreshToken) return null;
@@ -138,6 +140,47 @@ interface RequestOptions {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  if (options.method && options.method !== 'GET') {
+    clearReads();
+    try {
+      return await sendRequest<T>(path, options);
+    } finally {
+      clearReads();
+    }
+  }
+  if (options.skipAuth || options.body !== undefined || options.retryOnUnauthorized === false ||
+      !sharedRoutes.has(path.split('?')[0]) || refreshInFlight) {
+    return sendRequest<T>(path, options);
+  }
+  const token = tokenHooks?.getAccessToken();
+  if (token !== readToken) clearReads();
+  if (!token) return sendRequest<T>(path, options);
+
+  const key = JSON.stringify([resolveApiBaseUrl(), path, options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS]);
+  const current = pendingReads.get(key);
+  if (current) return current as Promise<T>;
+
+  readToken = token;
+  const request = sendRequest<T>(path, options);
+  pendingReads.set(key, request);
+  try {
+    return await request;
+  } finally {
+    if (pendingReads.get(key) === request) pendingReads.delete(key);
+    if (!pendingReads.size) readToken = undefined;
+  }
+}
+
+const sharedRoutes = new Set(['/rooms', '/rooms/search', '/rooms/beds', '/properties', '/properties/search', '/residents/search']);
+const pendingReads = new Map<string, Promise<unknown>>();
+let readToken: string | undefined;
+
+function clearReads(): void {
+  pendingReads.clear();
+  readToken = undefined;
+}
+
+async function sendRequest<T>(path: string, options: RequestOptions): Promise<T> {
   const {
     method = 'GET',
     body,
