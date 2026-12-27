@@ -50,6 +50,13 @@ class ScopedReadTest extends AbstractIntegrationTest {
         em.flush();
         em.clear();
 
+        var dashboard = read(owner, "/owners/dashboard?propertyId=" + first.getId());
+        for (String key : new String[]{"totalRooms", "totalBeds", "occupiedBeds", "totalResidents",
+                "pendingKycCount", "activeBookings"}) {
+            assertEquals(2, dashboard.path(key).asInt(), key);
+        }
+        assertEquals(3, read(owner, "/owners/dashboard").path("totalResidents").asInt());
+
         String scope = "?size=1&propertyId=" + first.getId();
         for (String path : new String[]{"/bookings/search", "/invoices/search", "/residents/search"}) {
             var page = read(owner, path + scope);

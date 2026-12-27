@@ -13,6 +13,22 @@ import java.util.UUID;
 
 public interface ResidentProfileRepository extends JpaRepository<ResidentProfile, UUID> {
 
+    interface DashboardCounts {
+        long getTotalResidents();
+        long getPendingKycCount();
+    }
+
+    @Query("""
+            select count(e) as totalResidents,
+                   count(case when e.kycVerified = false then 1 end) as pendingKycCount
+            from ResidentProfile e where e.ownerId = :ownerId
+              and (cast(:propertyId as uuid) is null or e.userId in (
+                   select b.residentId from Booking b where b.ownerId = :ownerId
+                   and b.propertyId = :propertyId
+                   and b.status in (ACTIVE, NOTICE_GIVEN)))
+            """)
+    DashboardCounts dashboardCounts(UUID ownerId, UUID propertyId);
+
     Optional<ResidentProfile> findByUserId(UUID userId);
 
     Optional<ResidentProfile> findByIdAndOwnerId(UUID id, UUID ownerId);

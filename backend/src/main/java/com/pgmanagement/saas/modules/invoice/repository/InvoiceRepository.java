@@ -31,6 +31,8 @@ public interface InvoiceRepository extends JpaRepository<RentInvoice, UUID> {
 
     List<RentInvoice> findAllByOwnerIdOrderByDueDateDesc(UUID ownerId);
 
+    List<RentInvoice> findAllByOwnerIdAndPropertyIdOrderByDueDateDesc(UUID ownerId, UUID propertyId);
+
     List<RentInvoice> findAllByResidentIdOrderByDueDateDesc(UUID residentId);
 
     Optional<RentInvoice> findByIdAndOwnerId(UUID id, UUID ownerId);

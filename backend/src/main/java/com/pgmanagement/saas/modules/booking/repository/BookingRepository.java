@@ -27,6 +27,8 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     List<Booking> findAllByOwnerId(UUID ownerId);
 
+    List<Booking> findAllByOwnerIdAndPropertyId(UUID ownerId, UUID propertyId);
+
     List<Booking> findAllByOwnerIdAndStatusIn(UUID ownerId, Collection<BookingStatus> statuses);
 
     List<Booking> findAllByStatusIn(Collection<BookingStatus> statuses);
