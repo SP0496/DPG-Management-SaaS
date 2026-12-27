@@ -31,9 +31,12 @@ export const LoginPage: React.FC = () => {
     }
 
     setIsSubmitting(true);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const response = await fetch('/api/v1/auth/login', {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: cleanEmail, password }),
       });
@@ -45,8 +48,11 @@ export const LoginPage: React.FC = () => {
         setSuccessMessage('Authentication verified. Redirecting to administrative console.');
       }
     } catch {
-      setErrorMessage('Unable to reach authentication server. Verify backend service is running.');
+      setErrorMessage(controller.signal.aborted
+        ? 'Login timed out. Please try again.'
+        : 'Unable to reach authentication server. Verify backend service is running.');
     } finally {
+      window.clearTimeout(timeout);
       setIsSubmitting(false);
     }
   };
