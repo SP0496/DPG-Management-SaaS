@@ -2,7 +2,10 @@ package com.pgmanagement.saas.modules.booking.repository;
 
 import com.pgmanagement.saas.modules.booking.entity.Booking;
 import com.pgmanagement.saas.modules.booking.entity.BookingStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.Collection;
 import java.util.List;
@@ -10,6 +13,17 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface BookingRepository extends JpaRepository<Booking, UUID> {
+
+    @Query("""
+            select b from Booking b
+            where ((:owner = true and b.ownerId = :userId) or (:owner = false and b.residentId = :userId))
+              and (:status is null or b.status = :status)
+              and (cast(:propertyId as uuid) is null or b.propertyId = :propertyId)
+              and (:term = '' or locate(:term, lower(b.notes)) > 0
+                   or locate(:term, lower(cast(b.status as string))) > 0)
+            order by b.createdAt desc nulls last, b.id
+            """)
+    Page<Booking> search(UUID userId, boolean owner, BookingStatus status, UUID propertyId, String term, Pageable pageable);
 
     List<Booking> findAllByOwnerId(UUID ownerId);
 

@@ -260,21 +260,25 @@ public class InvoiceService {
             String search,
             int page,
             int size) {
+        String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+        if (!overdueOnly) {
+            var invoices = invoiceRepository.search(userId, role == Role.OWNER, propertyId, status,
+                    normalizedSearch, PagedResponse.request(page, size));
+            return PagedResponse.withItems(invoices, mapWithItems(invoices.getContent()));
+        }
+
+        // Preserve the billing service's India-local grace calculation for overdue searches.
         LocalDate today = LocalDate.now(INDIA_ZONE);
         List<RentInvoice> invoices = role == Role.OWNER
                 ? invoiceRepository.findAllByOwnerIdOrderByDueDateDesc(userId)
                 : invoiceRepository.findAllByResidentIdOrderByDueDateDesc(userId);
 
         Map<UUID, Property> propertyCache = new HashMap<>();
-        String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
 
         List<RentInvoice> filteredEntities = invoices.stream()
                 .filter(inv -> propertyId == null || inv.getPropertyId().equals(propertyId))
                 .filter(inv -> status == null || inv.getStatus() == status)
                 .filter(inv -> {
-                    if (!overdueOnly) {
-                        return true;
-                    }
                     if (inv.getStatus() == InvoiceStatus.PAID || inv.getStatus() == InvoiceStatus.CANCELLED) {
                         return false;
                     }
@@ -290,7 +294,11 @@ public class InvoiceService {
                         || (inv.getNotes() != null && inv.getNotes().toLowerCase(Locale.ROOT).contains(normalizedSearch)))
                 .toList();
 
-        return PagedResponse.ofList(mapWithItems(filteredEntities), page, size);
+        var result = PagedResponse.ofList(filteredEntities, page, size);
+        return PagedResponse.<InvoiceResponse>builder()
+                .items(mapWithItems(result.getItems())).page(result.getPage()).size(result.getSize())
+                .totalElements(result.getTotalElements()).totalPages(result.getTotalPages())
+                .hasNext(result.isHasNext()).hasPrevious(result.isHasPrevious()).build();
     }
 
     @Transactional(readOnly = true)

@@ -26,7 +26,10 @@ public class PagedResponse<T> {
     }
 
     public static <S, T> PagedResponse<T> from(Page<S> pageData, Function<S, T> mapper) {
-        List<T> mapped = pageData.getContent().stream().map(mapper).toList();
+        return withItems(pageData, pageData.getContent().stream().map(mapper).toList());
+    }
+
+    public static <T> PagedResponse<T> withItems(Page<?> pageData, List<T> mapped) {
         return PagedResponse.<T>builder()
                 .items(mapped)
                 .page(pageData.getNumber())
