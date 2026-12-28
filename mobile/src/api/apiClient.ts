@@ -38,7 +38,7 @@ let tokenHooks: TokenStoreHooks | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
 
 export function registerApiAuthHooks(hooks: TokenStoreHooks | null): void {
-  clearReads();
+  invalidatePendingReads();
   tokenHooks = hooks;
 }
 
@@ -93,7 +93,7 @@ async function fetchWithTimeout(
 async function performTokenRefresh(
   timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS
 ): Promise<string | null> {
-  clearReads();
+  invalidatePendingReads();
   if (!tokenHooks) return null;
   const refreshToken = tokenHooks.getRefreshToken();
   if (!refreshToken) return null;
@@ -141,11 +141,11 @@ interface RequestOptions {
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (options.method && options.method !== 'GET') {
-    clearReads();
+    invalidatePendingReads();
     try {
       return await sendRequest<T>(path, options);
     } finally {
-      clearReads();
+      invalidatePendingReads();
     }
   }
   if (options.skipAuth || options.body !== undefined || options.retryOnUnauthorized === false ||
@@ -153,7 +153,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     return sendRequest<T>(path, options);
   }
   const token = tokenHooks?.getAccessToken();
-  if (token !== readToken) clearReads();
+  if (token !== readToken) invalidatePendingReads();
   if (!token) return sendRequest<T>(path, options);
 
   const key = JSON.stringify([resolveApiBaseUrl(), path, options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS]);
@@ -175,7 +175,7 @@ const sharedRoutes = new Set(['/rooms', '/rooms/search', '/rooms/beds', '/proper
 const pendingReads = new Map<string, Promise<unknown>>();
 let readToken: string | undefined;
 
-function clearReads(): void {
+export function invalidatePendingReads(): void {
   pendingReads.clear();
   readToken = undefined;
 }

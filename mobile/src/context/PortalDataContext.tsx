@@ -9,7 +9,7 @@ import React, {
   useState,
 } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
-import { ApiClientError } from '../api/apiClient';
+import { ApiClientError, invalidatePendingReads } from '../api/apiClient';
 import { pgApi } from '../api/pgApi';
 import {
   AnnouncementItem,
@@ -571,13 +571,13 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchProperties = useCallback(
     async (params: { search?: string; page?: number; append?: boolean } = {}) => {
-      const epoch = sessionEpochRef.current;
+      const loadEpoch = loadEpochRef.current;
       const res = await pgApi.searchProperties({
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch) return;
+      if (loadEpochRef.current !== loadEpoch) return;
       setProperties((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setPropertiesMeta(toMeta(res));
     },
@@ -594,7 +594,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         append?: boolean;
       } = {}
     ) => {
-      const epoch = sessionEpochRef.current;
+      const loadEpoch = loadEpochRef.current;
       const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchRooms({
         propertyId: selectedPropertyIdRef.current ?? params.propertyId,
@@ -603,7 +603,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
+      if (loadEpochRef.current !== loadEpoch || propertyEpochRef.current !== propertyEpoch) return;
       setRooms((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setRoomsMeta(toMeta(res));
     },
@@ -612,11 +612,11 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchOwnerBeds = useCallback(
     async (params?: { propertyId?: string; status?: BedStatus }): Promise<BedItem[]> => {
-      const epoch = sessionEpochRef.current;
+      const loadEpoch = loadEpochRef.current;
       const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.listOwnerBeds({ ...params, propertyId: selectedPropertyIdRef.current ?? params?.propertyId });
       const list = Array.isArray(res) ? res : [];
-      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return list;
+      if (loadEpochRef.current !== loadEpoch || propertyEpochRef.current !== propertyEpoch) return list;
       setOwnerBeds(list);
       return list;
     },
@@ -627,7 +627,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     async (
       params: { kycVerified?: boolean; unassignedOnly?: boolean; search?: string; page?: number; append?: boolean } = {}
     ) => {
-      const epoch = sessionEpochRef.current;
+      const loadEpoch = loadEpochRef.current;
       const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchResidents({
         propertyId: selectedPropertyIdRef.current,
@@ -637,7 +637,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
+      if (loadEpochRef.current !== loadEpoch || propertyEpochRef.current !== propertyEpoch) return;
       setResidents((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setResidentsMeta(toMeta(res));
     },
@@ -832,6 +832,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   }, []);
 
   const resetPortalState = useCallback(() => {
+    invalidatePendingReads();
     propertyEpochRef.current += 1;
     propertyCatalogRef.current = [];
     setPropertyCatalogLoading(true);
@@ -862,6 +863,8 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     async (isPullRefresh: boolean, propertySwitch = false) => {
       if (!isAuthenticated || !userId || !userRole) return;
       const sessionEpoch = sessionEpochRef.current;
+      // A revisit or refresh must not join a request started by the previous load.
+      invalidatePendingReads();
       const loadEpoch = ++loadEpochRef.current;
       const isStale = () =>
         sessionEpochRef.current !== sessionEpoch || loadEpochRef.current !== loadEpoch;
