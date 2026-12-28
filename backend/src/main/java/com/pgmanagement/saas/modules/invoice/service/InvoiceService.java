@@ -260,24 +260,21 @@ public class InvoiceService {
             String search,
             int page,
             int size) {
-        String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+        String term = search == null ? "" : search.trim();
         if (!overdueOnly) {
             var invoices = invoiceRepository.search(userId, role == Role.OWNER, propertyId, status,
-                    normalizedSearch, PagedResponse.request(page, size));
+                    term, PagedResponse.request(page, size));
             return PagedResponse.withItems(invoices, mapWithItems(invoices.getContent()));
         }
 
         // Preserve the billing service's India-local grace calculation for overdue searches.
         LocalDate today = LocalDate.now(INDIA_ZONE);
-        List<RentInvoice> invoices = role == Role.OWNER
-                ? invoiceRepository.findAllByOwnerIdOrderByDueDateDesc(userId)
-                : invoiceRepository.findAllByResidentIdOrderByDueDateDesc(userId);
+        List<RentInvoice> invoices = invoiceRepository.searchOverdueCandidates(
+                userId, role == Role.OWNER, propertyId, status, term);
 
         Map<UUID, Property> propertyCache = new HashMap<>();
 
         List<RentInvoice> filteredEntities = invoices.stream()
-                .filter(inv -> propertyId == null || inv.getPropertyId().equals(propertyId))
-                .filter(inv -> status == null || inv.getStatus() == status)
                 .filter(inv -> {
                     if (inv.getStatus() == InvoiceStatus.PAID || inv.getStatus() == InvoiceStatus.CANCELLED) {
                         return false;
@@ -289,9 +286,6 @@ public class InvoiceService {
                             inv.getPropertyId(), propertyService::findEntityForRead);
                     return inv.getDueDate().plusDays(prop.getGracePeriodDays()).isBefore(today);
                 })
-                .filter(inv -> normalizedSearch.isEmpty()
-                        || inv.getInvoiceNumber().toLowerCase(Locale.ROOT).contains(normalizedSearch)
-                        || (inv.getNotes() != null && inv.getNotes().toLowerCase(Locale.ROOT).contains(normalizedSearch)))
                 .toList();
 
         var result = PagedResponse.ofList(filteredEntities, page, size);

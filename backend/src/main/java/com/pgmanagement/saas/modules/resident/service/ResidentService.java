@@ -20,7 +20,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -137,7 +136,7 @@ public class ResidentService {
     public PagedResponse<ResidentProfileResponse> searchResidentsByOwner(
             UUID ownerId, UUID propertyId, boolean unassignedOnly, Boolean kycVerified, String search, int page, int size) {
         var request = PagedResponse.request(page, size);
-        String term = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+        String term = search == null ? "" : search.trim();
         var rows = propertyId == null && !unassignedOnly
                 ? residentProfileRepository.search(ownerId, kycVerified, term, request)
                 : residentProfileRepository.searchByAssignment(ownerId, propertyId, unassignedOnly,

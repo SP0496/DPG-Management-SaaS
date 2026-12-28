@@ -19,8 +19,8 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
             where ((:owner = true and b.ownerId = :userId) or (:owner = false and b.residentId = :userId))
               and (:status is null or b.status = :status)
               and (cast(:propertyId as uuid) is null or b.propertyId = :propertyId)
-              and (:term = '' or locate(:term, lower(b.notes)) > 0
-                   or locate(:term, lower(cast(b.status as string))) > 0)
+              and (:term = '' or locate(lower(:term), lower(b.notes)) > 0
+                   or locate(lower(:term), lower(cast(b.status as string))) > 0)
             order by b.createdAt desc nulls last, b.id
             """)
     Page<Booking> search(UUID userId, boolean owner, BookingStatus status, UUID propertyId, String term, Pageable pageable);

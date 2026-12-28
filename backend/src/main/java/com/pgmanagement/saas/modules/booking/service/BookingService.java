@@ -129,7 +129,7 @@ public class BookingService {
             int page,
             int size) {
         var bookings = bookingRepository.search(userId, role == Role.OWNER, status, propertyId,
-                search == null ? "" : search.trim().toLowerCase(Locale.ROOT), PagedResponse.request(page, size));
+                search == null ? "" : search.trim(), PagedResponse.request(page, size));
         return PagedResponse.from(bookings, BookingResponse::from);
     }
 

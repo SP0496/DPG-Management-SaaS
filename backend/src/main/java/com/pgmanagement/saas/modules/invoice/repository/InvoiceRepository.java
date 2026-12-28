@@ -18,16 +18,21 @@ import java.util.UUID;
 
 public interface InvoiceRepository extends JpaRepository<RentInvoice, UUID> {
 
-    @Query("""
+    String SEARCH = """
             select i from RentInvoice i
             where ((:owner = true and i.ownerId = :userId) or (:owner = false and i.residentId = :userId))
               and (cast(:propertyId as uuid) is null or i.propertyId = :propertyId)
               and (:status is null or i.status = :status)
-              and (:term = '' or locate(:term, lower(i.invoiceNumber)) > 0 or locate(:term, lower(i.notes)) > 0)
-            order by i.dueDate desc, i.id
-            """)
+              and (:term = '' or locate(lower(:term), lower(i.invoiceNumber)) > 0 or locate(lower(:term), lower(i.notes)) > 0)
+            """;
+
+    @Query(SEARCH + " order by i.dueDate desc, i.id")
     Page<RentInvoice> search(UUID userId, boolean owner, UUID propertyId, InvoiceStatus status,
                              String term, Pageable pageable);
+
+    @Query(SEARCH + " order by i.dueDate desc")
+    List<RentInvoice> searchOverdueCandidates(UUID userId, boolean owner, UUID propertyId,
+                                               InvoiceStatus status, String term);
 
     List<RentInvoice> findAllByOwnerIdOrderByDueDateDesc(UUID ownerId);
 
