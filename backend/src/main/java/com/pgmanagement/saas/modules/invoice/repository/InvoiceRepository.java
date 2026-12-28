@@ -23,7 +23,9 @@ public interface InvoiceRepository extends JpaRepository<RentInvoice, UUID> {
             where ((:owner = true and i.ownerId = :userId) or (:owner = false and i.residentId = :userId))
               and (cast(:propertyId as uuid) is null or i.propertyId = :propertyId)
               and (:status is null or i.status = :status)
-              and (:term = '' or locate(lower(:term), lower(i.invoiceNumber)) > 0 or locate(lower(:term), lower(i.notes)) > 0)
+              and (:term = ''
+                   or locate(replace(lower(:term), 'ς', 'σ'), replace(lower(i.invoiceNumber), 'ς', 'σ')) > 0
+                   or locate(replace(lower(:term), 'ς', 'σ'), replace(lower(i.notes), 'ς', 'σ')) > 0)
             """;
 
     @Query(SEARCH + " order by i.dueDate desc, i.id")

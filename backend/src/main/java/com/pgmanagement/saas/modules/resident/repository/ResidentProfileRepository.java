@@ -47,8 +47,10 @@ public interface ResidentProfileRepository extends JpaRepository<ResidentProfile
             """;
     String FILTERS = """
             and (:verified is null or p.kycVerified = :verified)
-            and (:term = '' or locate(lower(:term), lower(u.fullName)) > 0
-                or locate(lower(:term), lower(u.phone)) > 0 or locate(lower(:term), lower(p.occupation)) > 0)
+            and (:term = ''
+                or locate(replace(lower(:term), 'ς', 'σ'), replace(lower(u.fullName), 'ς', 'σ')) > 0
+                or locate(replace(lower(:term), 'ς', 'σ'), replace(lower(u.phone), 'ς', 'σ')) > 0
+                or locate(replace(lower(:term), 'ς', 'σ'), replace(lower(p.occupation), 'ς', 'σ')) > 0)
             """;
     String BY_NAME = " order by lower(u.fullName) nulls last, p.id";
 

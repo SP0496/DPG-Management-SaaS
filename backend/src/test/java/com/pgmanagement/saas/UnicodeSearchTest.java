@@ -47,11 +47,11 @@ class UnicodeSearchTest extends AbstractIntegrationTest {
         ownerId = UUID.fromString(owner.userId());
         var first = property(ownerId, "First");
         propertyId = first.getId();
-        seedStay(first, 1, "Alice Élodie İpek Αθήνα सीमा");
-        seedStay(first, 2, "ALICE ÉLODIE ıpek");
+        seedStay(first, 1, "Alice Élodie İpek Αθήνα सीमा Νίκος");
+        seedStay(first, 2, "ALICE ÉLODIE ıpek Νίκοσ");
         seedStay(first, 3, "Other");
-        seedStay(property(ownerId, "Second"), 4, "Alice Élodie");
-        seedStay(property(UUID.fromString(authenticateAllowlistedOwnerTwo().userId()), "Other"), 5, "Alice Élodie");
+        seedStay(property(ownerId, "Second"), 4, "Alice Élodie Νίκος");
+        seedStay(property(UUID.fromString(authenticateAllowlistedOwnerTwo().userId()), "Other"), 5, "Alice Élodie Νίκος");
         em.flush();
         em.clear();
     }
@@ -79,6 +79,18 @@ class UnicodeSearchTest extends AbstractIntegrationTest {
         for (String term : new String[]{"alice", "ALICE", " AlIcE ", "", "  ", null}) {
             int count = term == null || term.isBlank() ? 3 : 2;
             assertEquals(count, read("residents", term, 0).path("totalElements").asInt());
+        }
+    }
+
+    @Test
+    void sigmaFormsMatchAcrossScopedSearches() throws Exception {
+        var page = PageRequest.of(0, 10);
+        for (String term : new String[]{"ΟΣ", "ος", "οσ"}) {
+            assertEquals(3, residents.search(ownerId, null, term, page).getTotalElements(), term);
+            assertEquals(2, invoices.search(ownerId, true, propertyId, null, term, page).getTotalElements(), term);
+            for (String resource : new String[]{"residents", "bookings", "invoices"}) {
+                assertEquals(2, read(resource, term, 0).path("totalElements").asInt(), resource + " " + term);
+            }
         }
     }
 
