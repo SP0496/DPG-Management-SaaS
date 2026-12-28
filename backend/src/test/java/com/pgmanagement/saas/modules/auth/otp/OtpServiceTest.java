@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -22,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 class OtpServiceTest {
 
@@ -95,8 +97,12 @@ class OtpServiceTest {
         smsProperties.setResendCooldownSeconds(0);
         smsProperties.setHourlyPhoneLimit(2);
 
-        otpService.requestOtp(phone);
-        otpService.requestOtp(phone);
+        // Even a zero-second cooldown expires only after the clock advances.
+        for (int request = 0; request < 2; request++) {
+            otpService.requestOtp(phone);
+            await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(10))
+                    .atMost(Duration.ofSeconds(2)).until(() -> !otpStorage.isCooldownActive(phone));
+        }
 
         assertThatThrownBy(() -> otpService.requestOtp(phone))
                 .isInstanceOf(BadRequestException.class)
