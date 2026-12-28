@@ -42,52 +42,49 @@ export function registerApiAuthHooks(hooks: TokenStoreHooks | null): void {
   tokenHooks = hooks;
 }
 
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit,
-  timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS
-): Promise<Response> {
-  const controller = new AbortController();
-  let timedOut = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+async function withDeadline<T>(
+  run: () => Promise<T>,
+  controller: AbortController,
+  timeoutMs: number,
+  signal?: AbortSignal | null
+): Promise<T> {
+  const cancelled = () => new ApiClientError(0, 'Request cancelled.');
+  if (signal?.aborted) {
+    controller.abort();
+    throw cancelled();
+  }
 
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      timedOut = true;
+  let cancel!: () => void;
+  let timer!: ReturnType<typeof setTimeout>;
+  const deadline = new Promise<never>((_, reject) => {
+    cancel = () => {
+      reject(cancelled());
       controller.abort();
-      reject(
-        new ApiClientError(
-          0,
-          'Request timed out while reaching the GrihaSutra server. Please try again.'
-        )
-      );
+    };
+    signal?.addEventListener('abort', cancel);
+    timer = setTimeout(() => {
+      reject(new ApiClientError(0, 'Request timed out while reaching the GrihaSutra server. Please try again.'));
+      controller.abort();
     }, Math.max(1, timeoutMs));
   });
 
   try {
-    return await Promise.race([
-      fetch(url, {
-        ...init,
-        signal: controller.signal,
-      }),
-      timeoutPromise,
-    ]);
+    // Some transports ignore abort during body reads. Settle every subscriber anyway.
+    return await Promise.race([run(), deadline]);
   } catch (error) {
-    if (error instanceof ApiClientError) {
-      throw error;
-    }
-    if (timedOut || (error instanceof Error && error.name === 'AbortError')) {
-      throw new ApiClientError(
-        0,
-        'Request timed out while reaching the GrihaSutra server. Please try again.'
-      );
-    }
+    if (error instanceof ApiClientError) throw error;
+    if (error instanceof Error && error.name === 'AbortError') throw cancelled();
     throw new ApiClientError(0, 'Unable to reach GrihaSutra server. Verify your connection.');
   } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
+}
+
+function fetchWithTimeout(
+  url: string, init: RequestInit, timeoutMs: number, controller = new AbortController()
+): Promise<Response> {
+  return withDeadline(() => fetch(url, { ...init, signal: controller.signal }), controller, timeoutMs, init.signal);
 }
 
 async function performTokenRefresh(
@@ -135,6 +132,7 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   skipAuth?: boolean;
+  signal?: AbortSignal;
   retryOnUnauthorized?: boolean;
   timeoutMs?: number;
 }
@@ -148,7 +146,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       invalidatePendingReads();
     }
   }
-  if (options.skipAuth || options.body !== undefined || options.retryOnUnauthorized === false ||
+  // A caller-owned cancellation must never abort another reader's transport.
+  if (options.signal || options.skipAuth || options.body !== undefined || options.retryOnUnauthorized === false ||
       !sharedRoutes.has(path.split('?')[0]) || refreshInFlight) {
     return sendRequest<T>(path, options);
   }
@@ -203,15 +202,16 @@ async function sendRequest<T>(path: string, options: RequestOptions): Promise<T>
     }
   }
 
-  const response = await fetchWithTimeout(
-    url,
-    {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    },
-    timeoutMs
-  );
+  const init = {
+    method,
+    headers,
+    signal: options.signal,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  };
+  const catalogueRead = method === 'GET' && sharedRoutes.has(path.split('?')[0]);
+  const controller = new AbortController();
+  const started = Date.now();
+  const response = await fetchWithTimeout(url, init, timeoutMs, controller);
 
   if (response.status === 401 && !skipAuth && retryOnUnauthorized) {
     const refreshedAccess = await performTokenRefresh(timeoutMs);
@@ -221,12 +221,17 @@ async function sendRequest<T>(path: string, options: RequestOptions): Promise<T>
         body,
         skipAuth: false,
         retryOnUnauthorized: false,
+        signal: options.signal,
         timeoutMs,
       });
     }
   }
 
-  const rawText = await response.text();
+  // Keep the original transport and remaining budget across headers and body.
+  // A successful 401 refresh above starts a new attempt with its own deadline.
+  const rawText = catalogueRead
+    ? await withDeadline(() => response.text(), controller, timeoutMs - (Date.now() - started), options.signal)
+    : await response.text();
   let parsed: Record<string, unknown> | null = null;
   if (rawText) {
     try {
