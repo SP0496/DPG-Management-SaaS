@@ -43,9 +43,33 @@ const menuItems = [
 const propertyAddress = (property: PropertyItem) =>
   [property.addressLine1, property.addressLine2, property.city, property.state, property.postalCode].filter(Boolean).join(', ');
 
-export function OwnerWorkspace({ route, navigate, children }: { route: Route; navigate: (name: Route) => void; children: ReactNode }) {
+type WorkspaceProps = { route: Route; navigate: (name: Route) => void; children: ReactNode };
+type WorkspaceData = Pick<ReturnType<typeof usePortalData>,
+  'selectedProperty' | 'ownerProperties' | 'selectProperty' | 'propertyCatalogLoading' |
+  'propertyCatalogError' | 'refreshAll' | 'mutating' | 'unreadNotificationsCount'>;
+
+export function OwnerWorkspace(props: WorkspaceProps) {
+  const portal = usePortalData();
+  return (
+    <WorkspaceView
+      {...props}
+      selectedProperty={portal.selectedProperty}
+      ownerProperties={portal.ownerProperties}
+      selectProperty={portal.selectProperty}
+      propertyCatalogLoading={portal.propertyCatalogLoading}
+      propertyCatalogError={portal.propertyCatalogError}
+      refreshAll={portal.refreshAll}
+      mutating={portal.mutating}
+      unreadNotificationsCount={portal.unreadNotificationsCount}
+    />
+  );
+}
+
+const WorkspaceView = React.memo(function WorkspaceView({
+  route, navigate, children, selectedProperty, ownerProperties, selectProperty,
+  propertyCatalogLoading, propertyCatalogError, refreshAll, mutating, unreadNotificationsCount,
+}: WorkspaceProps & WorkspaceData) {
   const { user, signOut } = useAuth();
-  const { selectedProperty, ownerProperties, selectProperty, propertyCatalogLoading, propertyCatalogError, refreshAll, mutating, unreadNotificationsCount } = usePortalData();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -215,7 +239,7 @@ export function OwnerWorkspace({ route, navigate, children }: { route: Route; na
       </Modal>
     </SafeAreaView>
   );
-}
+});
 
 const styles = StyleSheet.create({
   workspace: { flex: 1, backgroundColor: PALETTE.neutral },

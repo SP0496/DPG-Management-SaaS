@@ -40,6 +40,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -77,6 +79,15 @@ class AutomatedRentBillingIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void automatedBookingBillingStartupCatchUpProrationCheckoutAndOverdueLateFeeSafeGuards() throws Exception {
+        // Booking creation bills the current month. Run catch-up after check-in but before grace ends.
+        LocalDate billingDate = LocalDate.of(2026, 1, 15);
+        try (var dates = mockStatic(LocalDate.class, CALLS_REAL_METHODS)) {
+            dates.when(() -> LocalDate.now(INDIA_ZONE)).thenReturn(billingDate);
+            verifyBillingLifecycle();
+        }
+    }
+
+    private void verifyBillingLifecycle() throws Exception {
         AuthSession owner1 = authenticateAllowlistedOwnerOne();
         AuthSession owner2 = authenticateAllowlistedOwnerTwo();
 

@@ -46,7 +46,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -129,22 +128,9 @@ public class BookingService {
             String search,
             int page,
             int size) {
-        List<Booking> bookings = role == Role.OWNER
-                ? bookingRepository.findAllByOwnerId(userId)
-                : bookingRepository.findAllByResidentId(userId);
-
-        String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
-        List<BookingResponse> filtered = bookings.stream()
-                .filter(b -> status == null || b.getStatus() == status)
-                .filter(b -> propertyId == null || b.getPropertyId().equals(propertyId))
-                .filter(b -> normalizedSearch.isEmpty()
-                        || (b.getNotes() != null && b.getNotes().toLowerCase(Locale.ROOT).contains(normalizedSearch))
-                        || b.getStatus().name().toLowerCase(Locale.ROOT).contains(normalizedSearch))
-                .sorted(Comparator.comparing(Booking::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
-                .map(BookingResponse::from)
-                .toList();
-
-        return PagedResponse.ofList(filtered, page, size);
+        var bookings = bookingRepository.search(userId, role == Role.OWNER, status, propertyId,
+                search == null ? "" : search.trim(), PagedResponse.request(page, size));
+        return PagedResponse.from(bookings, BookingResponse::from);
     }
 
     @Transactional(readOnly = true)

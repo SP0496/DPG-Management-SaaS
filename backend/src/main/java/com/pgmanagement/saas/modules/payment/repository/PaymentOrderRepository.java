@@ -33,6 +33,8 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, UUID
 
     List<PaymentOrder> findAllByOwnerIdOrderByCreatedAtDesc(UUID ownerId);
 
+    List<PaymentOrder> findAllByOwnerIdAndPropertyIdOrderByCreatedAtDesc(UUID ownerId, UUID propertyId);
+
     List<PaymentOrder> findAllByResidentIdOrderByCreatedAtDesc(UUID residentId);
 
     @Query("SELECT o.invoiceId FROM PaymentOrder o WHERE o.id = :id")

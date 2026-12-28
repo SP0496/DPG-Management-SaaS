@@ -1,3 +1,4 @@
+import { boundedMap } from '../utils/boundedMap';
 import React, {
   createContext,
   ReactNode,
@@ -8,7 +9,7 @@ import React, {
   useState,
 } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
-import { ApiClientError } from '../api/apiClient';
+import { ApiClientError, invalidatePendingReads } from '../api/apiClient';
 import { pgApi } from '../api/pgApi';
 import {
   AnnouncementItem,
@@ -570,13 +571,13 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchProperties = useCallback(
     async (params: { search?: string; page?: number; append?: boolean } = {}) => {
-      const epoch = sessionEpochRef.current;
+      const loadEpoch = loadEpochRef.current;
       const res = await pgApi.searchProperties({
         search: params.search,
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch) return;
+      if (loadEpochRef.current !== loadEpoch) return;
       setProperties((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setPropertiesMeta(toMeta(res));
     },
@@ -593,7 +594,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         append?: boolean;
       } = {}
     ) => {
-      const epoch = sessionEpochRef.current;
+      const loadEpoch = loadEpochRef.current;
       const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchRooms({
         propertyId: selectedPropertyIdRef.current ?? params.propertyId,
@@ -602,7 +603,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
+      if (loadEpochRef.current !== loadEpoch || propertyEpochRef.current !== propertyEpoch) return;
       setRooms((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setRoomsMeta(toMeta(res));
     },
@@ -611,11 +612,11 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const fetchOwnerBeds = useCallback(
     async (params?: { propertyId?: string; status?: BedStatus }): Promise<BedItem[]> => {
-      const epoch = sessionEpochRef.current;
+      const loadEpoch = loadEpochRef.current;
       const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.listOwnerBeds({ ...params, propertyId: selectedPropertyIdRef.current ?? params?.propertyId });
       const list = Array.isArray(res) ? res : [];
-      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return list;
+      if (loadEpochRef.current !== loadEpoch || propertyEpochRef.current !== propertyEpoch) return list;
       setOwnerBeds(list);
       return list;
     },
@@ -626,7 +627,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     async (
       params: { kycVerified?: boolean; unassignedOnly?: boolean; search?: string; page?: number; append?: boolean } = {}
     ) => {
-      const epoch = sessionEpochRef.current;
+      const loadEpoch = loadEpochRef.current;
       const propertyEpoch = propertyEpochRef.current;
       const res = await pgApi.searchResidents({
         propertyId: selectedPropertyIdRef.current,
@@ -636,7 +637,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
         page: params.page ?? 0,
         size: 12,
       });
-      if (sessionEpochRef.current !== epoch || propertyEpochRef.current !== propertyEpoch) return;
+      if (loadEpochRef.current !== loadEpoch || propertyEpochRef.current !== propertyEpoch) return;
       setResidents((prev) => mergePage(prev, res.items, Boolean(params.append)));
       setResidentsMeta(toMeta(res));
     },
@@ -831,6 +832,7 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
   }, []);
 
   const resetPortalState = useCallback(() => {
+    invalidatePendingReads();
     propertyEpochRef.current += 1;
     propertyCatalogRef.current = [];
     setPropertyCatalogLoading(true);
@@ -861,6 +863,8 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
     async (isPullRefresh: boolean, propertySwitch = false) => {
       if (!isAuthenticated || !userId || !userRole) return;
       const sessionEpoch = sessionEpochRef.current;
+      // A revisit or refresh must not join a request started by the previous load.
+      invalidatePendingReads();
       const loadEpoch = ++loadEpochRef.current;
       const isStale = () =>
         sessionEpochRef.current !== sessionEpoch || loadEpochRef.current !== loadEpoch;
@@ -887,12 +891,13 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
               const firstPage = await pgApi.searchProperties({ page: 0, size: 12 });
               if (isStale()) return;
               const catalog = [...(firstPage.items ?? [])];
-              const otherPages = await Promise.all(
-                Array.from({ length: Math.max(0, (firstPage.totalPages ?? 1) - 1) }, (_, index) =>
-                  pgApi.searchProperties({ page: index + 1, size: 12 }))
+              const otherPages = await boundedMap(
+                Array.from({ length: Math.max(0, (firstPage.totalPages ?? 1) - 1) }, (_, i) => i + 1),
+                3,
+                async (page) => isStale() ? [] : (await pgApi.searchProperties({ page, size: 12 })).items ?? []
               );
               if (isStale()) return;
-              otherPages.forEach((page) => catalog.push(...(page.items ?? [])));
+              otherPages.forEach((items) => catalog.push(...items));
               const active = catalog.filter((property) => property.active !== false);
               const nextId = active.some((property) => property.id === selectedPropertyIdRef.current)
                 ? selectedPropertyIdRef.current
@@ -933,68 +938,55 @@ export const PortalDataProvider: React.FC<{ children: ReactNode }> = ({ children
           syncFcmDeviceToken(userId).catch(() => undefined);
         }
 
-        const secondaryBatches: Array<Array<() => Promise<unknown>>> =
+        const secondary: Array<() => Promise<unknown>> =
           userRole === 'OWNER'
             ? [
-                [
-                  () => fetchRooms({ page: 0 }),
-                  () => fetchOwnerBeds(),
-                  () => fetchResidents({ page: 0 }),
-                ],
-                [
-                  () => fetchBookings({ page: 0 }),
-                  () => fetchInvoices({ page: 0 }),
-                  () => fetchPayments({ page: 0 }),
-                  () => fetchPaymentSubmissions(),
-                ],
-                [
-                  () => fetchInvitations({ page: 0 }),
-                  () => fetchComplaints({ page: 0 }),
-                  () => fetchAnnouncements({ page: 0 }),
-                  ...(!propertySwitch ? [fetchNotifications] : []),
-                ],
-                [
-                  () => fetchFoodMenu(selectedPropertyIdRef.current),
-                  () => fetchRentLedger(),
-                  () => fetchRentRevisions(),
-                  () => fetchGatewayOrders(),
-                  () => fetchPaymentDocuments(),
-                  ...(!propertySwitch ? [fetchOwnerGatewayStatus, fetchNotificationPreferences] : []),
-                ],
+                () => fetchRooms({ page: 0 }),
+                () => fetchOwnerBeds(),
+                () => fetchResidents({ page: 0 }),
+                () => fetchBookings({ page: 0 }),
+                () => fetchInvoices({ page: 0 }),
+                () => fetchPayments({ page: 0 }),
+                () => fetchPaymentSubmissions(),
+                () => fetchInvitations({ page: 0 }),
+                () => fetchComplaints({ page: 0 }),
+                () => fetchAnnouncements({ page: 0 }),
+                ...(!propertySwitch ? [fetchNotifications] : []),
+                () => fetchFoodMenu(selectedPropertyIdRef.current),
+                () => fetchRentLedger(),
+                () => fetchRentRevisions(),
+                () => fetchGatewayOrders(),
+                () => fetchPaymentDocuments(),
+                ...(!propertySwitch ? [fetchOwnerGatewayStatus, fetchNotificationPreferences] : []),
               ]
             : [
-                [
-                  () => fetchInvoices({ page: 0 }),
-                  () => fetchPaymentSubmissions(),
-                  () => fetchNotifications(),
-                  () => fetchFoodMenu(),
-                ],
-                [
-                  () => fetchPayments({ page: 0 }),
-                  () => fetchGatewayOrders(),
-                  () => fetchPaymentDocuments(),
-                  () => fetchComplaints({ page: 0 }),
-                  () => fetchAnnouncements({ page: 0 }),
-                  () => fetchRentRevisions(),
-                ],
+                () => fetchInvoices({ page: 0 }),
+                () => fetchPaymentSubmissions(),
+                () => fetchNotifications(),
+                () => fetchFoodMenu(),
+                () => fetchPayments({ page: 0 }),
+                () => fetchGatewayOrders(),
+                () => fetchPaymentDocuments(),
+                () => fetchComplaints({ page: 0 }),
+                () => fetchAnnouncements({ page: 0 }),
+                () => fetchRentRevisions(),
               ];
 
-        const runSecondaryBatches = async () => {
-          for (const batch of secondaryBatches) {
-            if (isStale()) {
-              return;
-            }
-            const results = await Promise.allSettled(batch.map((task) => task()));
-            if (userRole === 'OWNER' && !isStale() && results.some((result) => result.status === 'rejected')) {
+        const runSecondary = () => boundedMap(secondary, 5, async (task) => {
+          if (isStale()) return;
+          try {
+            await task();
+          } catch {
+            if (userRole === 'OWNER' && !isStale()) {
               setError('Some workspace data could not load. Pull to refresh to retry.');
             }
           }
-        };
+        });
 
         if (isPullRefresh || userRole === 'OWNER') {
-          await runSecondaryBatches();
+          await runSecondary();
         } else {
-          void runSecondaryBatches();
+          void runSecondary();
         }
       } catch (err) {
         if (!isStale()) {
