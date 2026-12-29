@@ -1,3 +1,4 @@
+import { configure } from '@testing-library/react-native';
 import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
@@ -12,6 +13,10 @@ function jsonResponse(data: unknown, status = 200) {
     json: async () => payload,
   } as Response);
 }
+
+// Full Expo navigation trees mount asynchronously on a cold Jest worker.
+configure({ asyncUtilTimeout: 5000 });
+jest.setTimeout(30000);
 
 describe('Complete Owner Portal Integration Flows', () => {
   beforeEach(async () => {
@@ -125,31 +130,33 @@ describe('Complete Owner Portal Integration Flows', () => {
           { id: 'bed-2', ownerId: 'owner-1', propertyId: 'prop-1', roomId: 'room-1', bedCode: '101-B', status: 'VACANT' },
         ]);
       }
-      if (url.includes('/rooms/search')) {
+      if (url.includes('/rooms/search') || (method === 'GET' && url.endsWith('/rooms'))) {
+        const items = [
+          {
+            id: 'room-1',
+            ownerId: 'owner-1',
+            propertyId: 'prop-1',
+            roomNumber: '101',
+            floorNumber: 1,
+            sharingType: 'DOUBLE',
+            baseMonthlyRent: 9500,
+            hasAttachedBathroom: true,
+            hasBalcony: false,
+            active: true,
+            totalBeds: 2,
+            occupiedBeds: 1,
+            vacantBeds: 1,
+            maintenanceBeds: 0,
+            occupancyPercentage: 50,
+            beds: [
+              { id: 'bed-1', ownerId: 'owner-1', propertyId: 'prop-1', roomId: 'room-1', bedCode: '101-A', status: 'OCCUPIED' },
+              { id: 'bed-2', ownerId: 'owner-1', propertyId: 'prop-1', roomId: 'room-1', bedCode: '101-B', status: 'VACANT' },
+            ],
+          },
+        ];
+        if (url.endsWith('/rooms')) return jsonResponse(items);
         return jsonResponse({
-          items: [
-            {
-              id: 'room-1',
-              ownerId: 'owner-1',
-              propertyId: 'prop-1',
-              roomNumber: '101',
-              floorNumber: 1,
-              sharingType: 'DOUBLE',
-              baseMonthlyRent: 9500,
-              hasAttachedBathroom: true,
-              hasBalcony: false,
-              active: true,
-              totalBeds: 2,
-              occupiedBeds: 1,
-              vacantBeds: 1,
-              maintenanceBeds: 0,
-              occupancyPercentage: 50,
-              beds: [
-                { id: 'bed-1', ownerId: 'owner-1', propertyId: 'prop-1', roomId: 'room-1', bedCode: '101-A', status: 'OCCUPIED' },
-                { id: 'bed-2', ownerId: 'owner-1', propertyId: 'prop-1', roomId: 'room-1', bedCode: '101-B', status: 'VACANT' },
-              ],
-            },
-          ],
+          items,
           page: 0,
           size: 12,
           totalElements: 1,
@@ -203,7 +210,7 @@ describe('Complete Owner Portal Integration Flows', () => {
           residentUserId: 'res-1',
           residentName: 'Kiran Nair',
           phone: '+919820001122',
-          inviteCode: 'PG-INVITE-9988',
+          deliveryStatus: 'MOCKED',
           status: 'PENDING',
           expiresAt: '2026-11-15T10:00:00Z',
           createdAt: '2026-11-12T10:00:00Z',
@@ -266,17 +273,76 @@ describe('Complete Owner Portal Integration Flows', () => {
 
     // 1. Live Dashboard loads
     expect(await screen.findByText('Skyline Living PG')).toBeTruthy();
+    expect(screen.getByText('1 Room')).toBeTruthy();
+    expect(screen.getByText(/Beds: 1 occupied .* 1 vacant/)).toBeTruthy();
     expect(screen.getByText('1/2')).toBeTruthy();
+    fireEvent.press(screen.getByText('View Complaints'));
+    expect(await screen.findByText('Complaints & Maintenance')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('owner-tab-home'));
+    fireEvent.press(await screen.findByText('Full Ledger'));
+    expect(await screen.findByText('Rent Payment Ledger')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('owner-tab-home'));
+    await screen.findByText('Occupied Beds');
     expect(screen.getByText('₹5,000')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Add Room'));
+    expect(await screen.findByTestId('room-number-input')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('owner-tab-home'));
+    fireEvent.press(await screen.findByText('Assign Bed'));
+    await waitFor(() => expect(screen.getByLabelText('Has Vacant Beds').props.value).toBe(true));
+    expect(screen.queryByTestId('room-number-input')).toBeNull();
+    fireEvent.press(screen.getByTestId('owner-tab-home'));
+    fireEvent.press(await screen.findByText('Add Tenant'));
+    expect(await screen.findByTestId('resident-name-input')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Back'));
+    fireEvent.press(screen.getByTestId('owner-tab-home'));
+    fireEvent.press(await screen.findByText('Record Payment'));
+    expect(await screen.findByText('Select Tenant *')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Back'));
+    fireEvent.press(screen.getByTestId('owner-tab-home'));
+    expect(await screen.findByText('Upcoming Vacancies')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Alert Settings'));
+    expect(await screen.findByText('Notification Alerts')).toBeTruthy();
+    fireEvent.press(screen.getByText('Manage Property Billing'));
+    expect(await screen.findByText('Live Policy Preview')).toBeTruthy();
+    fireEvent.press(screen.getByText('45 days'));
+    expect(screen.getByText(/at least 45 days in advance/)).toBeTruthy();
+    fireEvent.press(screen.getByText('Cancel'));
+    fireEvent.press(screen.getByTestId('owner-tab-home'));
+    await screen.findByText('Upcoming Vacancies');
 
     // 2. Navigate to Properties via Quick Action & create property
     fireEvent.press(screen.getByText('Add Property'));
     expect(await screen.findByTestId('property-rooms-beds-prop-1')).toBeTruthy();
-    fireEvent.press(screen.getByText('Add PG'));
+    fireEvent.press(screen.getByText('Has Vacancies'));
+    expect(await screen.findByTestId('property-rooms-beds-prop-1')).toBeTruthy();
+    const search = screen.getByTestId('properties-search-input');
+    fireEvent.changeText(search, 'no matching city');
+    expect(screen.queryByTestId('property-rooms-beds-prop-1')).toBeNull();
+    expect(screen.getByText('No matching properties')).toBeTruthy();
+    fireEvent.changeText(search, 'bengaluru');
+    expect(screen.getByTestId('property-rooms-beds-prop-1')).toBeTruthy();
+    fireEvent.changeText(search, '');
+    fireEvent.press(screen.getByText('All'));
+    fireEvent.press(screen.getByText('View Details'));
+    expect(screen.getByText('Address & Contact')).toBeTruthy();
+    fireEvent.press(screen.getByText('Edit'));
+    expect(screen.getByTestId('property-name-input').props.value).toBe('Skyline Towers');
+    fireEvent.press(screen.getByLabelText('Back'));
+    expect(screen.getByText('Property Details')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Back'));
+    fireEvent.press(screen.getByText('Add Property'));
     fireEvent.changeText(screen.getByTestId('property-name-input'), 'Emerald Mens PG');
+    fireEvent.press(screen.getByTestId('property-next'));
     fireEvent.changeText(screen.getByTestId('property-address-input'), 'HSR Sector 2');
     fireEvent.changeText(screen.getByTestId('property-city-input'), 'Bengaluru');
+    fireEvent.changeText(screen.getByTestId('property-state'),'Karnataka');
+    fireEvent.changeText(screen.getByTestId('property-pin'),'560102');
     fireEvent.changeText(screen.getByTestId('property-contact-input'), '+919800001122');
+    fireEvent.press(screen.getByTestId('property-next'));
+    fireEvent.press(screen.getByTestId('property-next'));
+    expect(screen.getByText('Review Property')).toBeTruthy();
     fireEvent.press(screen.getByTestId('save-property-button'));
 
     await waitFor(() => {
@@ -287,8 +353,9 @@ describe('Complete Owner Portal Integration Flows', () => {
     fireEvent.press(screen.getByTestId('owner-menu-toggle'));
     fireEvent.press(await screen.findByTestId('owner-menu-Residents'));
     expect(await screen.findByText('Kiran Nair')).toBeTruthy();
-    fireEvent.press(screen.getByText('Invite Code'));
-    expect(await screen.findByText('PG-INVITE-9988')).toBeTruthy();
+    fireEvent.press(screen.getByText('Invite Tenant'));
+    expect(await screen.findByText('Invitation created for Kiran Nair · WhatsApp MOCKED')).toBeTruthy();
+    expect(screen.queryByTestId('generated-invite-code')).toBeNull();
 
     // 4. Rent Tab -> Monthly Batch Run
     fireEvent.press(screen.getByTestId('owner-tab-payments'));

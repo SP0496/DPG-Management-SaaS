@@ -12,9 +12,17 @@ import { COLORS } from '../../theme/colors';
 import { SPACING, TYPOGRAPHY } from '../../theme/tokens';
 
 export const FoodMenuScreen: React.FC = () => {
-  const { foodMenu, loading, refreshing, error, clearError, refreshAll } = usePortalData();
+  const { foodMenu, loading, refreshing, error, clearError, refreshAll, fetchFoodMenu } = usePortalData();
+  const [opening, setOpening] = React.useState(true);
+  React.useEffect(() => {
+    let active = true;
+    fetchFoodMenu().catch(() => undefined).finally(() => {
+      if (active) setOpening(false);
+    });
+    return () => { active = false; };
+  }, [fetchFoodMenu]);
 
-  if (loading && foodMenu.length === 0) {
+  if ((opening || loading) && foodMenu.length === 0) {
     return <LoadingView fullscreen message="Loading weekly PG food menu..." />;
   }
 
@@ -70,8 +78,8 @@ export const FoodMenuScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   dayCard: { gap: SPACING.xs },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  mealRow: { flexDirection: 'row', justifyContent: 'space-between', gap: SPACING.md },
-  mealLabel: { fontSize: 12, fontWeight: '700', color: COLORS.tangerineHover, width: 76 },
-  mealValue: { flex: 1, fontSize: 13, color: COLORS.midnightNavy },
+  headerRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
+  mealRow: { gap: 4 },
+  mealLabel: { fontSize: 12, fontWeight: '700', color: COLORS.midnightNavy },
+  mealValue: { fontSize: 13, color: COLORS.midnightNavy },
 });

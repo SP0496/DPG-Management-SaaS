@@ -10,12 +10,14 @@ export interface FilterChipOption<T extends string> {
 
 interface FilterChipsProps<T extends string> {
   options: FilterChipOption<T>[];
+  branded?: boolean;
   selectedValue: T;
   onSelect: (value: T) => void;
 }
 
 export function FilterChips<T extends string>({
   options,
+  branded = false,
   selectedValue,
   onSelect,
 }: FilterChipsProps<T>) {
@@ -30,8 +32,10 @@ export function FilterChips<T extends string>({
         return (
           <Pressable
             key={opt.value}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
             onPress={() => onSelect(opt.value)}
-            style={[styles.chip, selected ? styles.selectedChip : styles.unselectedChip]}
+            style={[styles.chip, selected ? styles.selectedChip : styles.unselectedChip, branded && styles.branded, branded && selected && styles.brandedSelected]}
           >
             <Text style={[styles.label, selected ? styles.selectedLabel : styles.unselectedLabel]}>
               {opt.label}
@@ -66,9 +70,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
-  selectedLabel: {
-    color: COLORS.midnightNavy,
-  },
+  branded: { minHeight: 44, justifyContent: 'center' },
+  brandedSelected: { backgroundColor: COLORS.brand, borderColor: COLORS.brand },
+  selectedLabel: { color: COLORS.iceBlue },
   unselectedLabel: {
     color: COLORS.midnightNavy,
   },

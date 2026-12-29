@@ -66,6 +66,18 @@ public class PropertyService {
         property.setDefaultBillingDay(request.getDefaultBillingDay());
         property.setGracePeriodDays(request.getGracePeriodDays());
         property.setLateFeeAmount(request.getLateFeeAmount());
+        if (request.getNoticePeriodDays() != null) {
+            if (!java.util.Set.of(0, 15, 45).contains(request.getNoticePeriodDays())) {
+                throw new com.pgmanagement.saas.shared.exception.BadRequestException("Unsupported notice period");
+            }
+            property.setNoticePeriodDays(request.getNoticePeriodDays());
+        }
+        if (request.getNoticeDeadlineDay() != null) {
+            if (!java.util.Set.of(5, 7, 10).contains(request.getNoticeDeadlineDay())) {
+                throw new com.pgmanagement.saas.shared.exception.BadRequestException("Unsupported submission deadline");
+            }
+            property.setNoticeDeadlineDay(request.getNoticeDeadlineDay());
+        }
         if (request.getAutoLateFeeEnabled() != null) {
             property.setAutoLateFeeEnabled(request.getAutoLateFeeEnabled());
         }

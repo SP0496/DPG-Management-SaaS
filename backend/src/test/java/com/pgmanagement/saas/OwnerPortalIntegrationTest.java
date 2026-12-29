@@ -26,6 +26,29 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OwnerPortalIntegrationTest extends AbstractIntegrationTest {
 
     @Test
+    void invitationsResolveOnePropertyAndRejectAmbiguousOrMismatchedChoices() throws Exception {
+        AuthSession owner = authenticateAllowlistedOwnerOne();
+        String first = createProperty(owner, "North PG", "Bengaluru", 5, 3, 200);
+        String resident = onboardResident(owner, "+919845001234", "Tenant One").path("id").asText();
+        mockMvc.perform(post("/residents/" + resident + "/invitations")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.propertyId").value(first));
+
+        String second = createProperty(owner, "South PG", "Bengaluru", 5, 3, 200);
+        String room = createRoom(owner, second, "201", 2, "SINGLE", 15000);
+        String next = onboardResident(owner, "+919845001235", "Tenant Two").path("id").asText();
+        mockMvc.perform(post("/residents/" + next + "/invitations")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/residents/" + next + "/invitations")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("propertyId", first, "roomId", room))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void dashboardUsesOnlyTheSelectedOwnedProperty() throws Exception {
         AuthSession owner = authenticateAllowlistedOwnerOne();
         String first = createProperty(owner, "North PG", "Bengaluru", 5, 3, 200);
@@ -95,6 +118,17 @@ class OwnerPortalIntegrationTest extends AbstractIntegrationTest {
 
         String booking1 = createBooking(owner, res1.path("userId").asText(), bedF1A, 11000);
 
+        mockMvc.perform(get("/residents/search").param("propertyId", prop1Id).param("search", "rAO")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements", is(1)))
+                .andExpect(jsonPath("$.data.items[0].fullName", is("Kiran Rao")));
+        mockMvc.perform(get("/residents/search?unassignedOnly=true")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements", is(1)))
+                .andExpect(jsonPath("$.data.items[0].fullName", is("Vikram Nair")));
+
         // Attempt to allocate SAME already-occupied bedF1A to res2 -> must fail 409 Conflict
         mockMvc.perform(post("/bookings")
                         .header("Authorization", "Bearer " + owner.accessToken())
@@ -114,6 +148,18 @@ class OwnerPortalIntegrationTest extends AbstractIntegrationTest {
 
         // Allocate res2 to vacant bedF2A
         createBooking(owner, res2.path("userId").asText(), bedF2A, 15000);
+
+        mockMvc.perform(get("/bookings/search?size=1&page=1&search=actIve").param("propertyId", prop1Id)
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements", is(2)))
+                .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.hasPrevious", is(true)));
+        mockMvc.perform(get("/bookings/search?size=1&page=1").param("propertyId", prop2Id)
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements", is(0)))
+                .andExpect(jsonPath("$.data.hasPrevious", is(false)));
 
         // Room F1 now has 2 beds: 1 occupied, 0 vacant, 1 maintenance -> 50%
         mockMvc.perform(get("/rooms/" + roomF1)
@@ -173,7 +219,7 @@ class OwnerPortalIntegrationTest extends AbstractIntegrationTest {
         String residentProfileId = residentProfile.path("id").asText();
         String residentUserId = residentProfile.path("userId").asText();
 
-        // Generate invitation -> returns inviteCode once, list hides raw code
+        // Only the mock channel receives the code, creation and list responses both hide it
         MvcResult invResult = mockMvc.perform(post("/residents/" + residentProfileId + "/invitations")
                         .header("Authorization", "Bearer " + owner.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -182,18 +228,18 @@ class OwnerPortalIntegrationTest extends AbstractIntegrationTest {
                                 "expiresInHours", 48
                         ))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.inviteCode", is(notNullValue())))
-                .andExpect(jsonPath("$.data.status", is("PENDING")))
+                .andExpect(jsonPath("$.data.inviteCode").doesNotExist())
+                .andExpect(jsonPath("$.data.status", is("PENDING_VERIFICATION")))
                 .andReturn();
 
-        String inviteCode = extractData(invResult).path("inviteCode").asText();
+        String inviteCode = readMockInvitation(invResult);
 
         mockMvc.perform(get("/residents/invitations?page=0&size=10")
                         .header("Authorization", "Bearer " + owner.accessToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements", is(1)))
                 .andExpect(jsonPath("$.data.items[0].inviteCode").doesNotExist())
-                .andExpect(jsonPath("$.data.items[0].status", is("PENDING")));
+                .andExpect(jsonPath("$.data.items[0].status", is("PENDING_VERIFICATION")));
 
         // Wrong-phone Firebase user cannot claim another resident's invite
         mockMvc.perform(post("/auth/firebase/verify")

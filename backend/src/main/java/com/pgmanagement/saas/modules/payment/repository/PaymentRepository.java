@@ -11,6 +11,13 @@ import java.util.UUID;
 
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
+    @org.springframework.data.jpa.repository.Query("""
+            select p from Payment p join RentInvoice i on i.id = p.invoiceId
+            where p.ownerId = :ownerId and i.ownerId = :ownerId and i.propertyId = :propertyId
+            order by p.createdAt desc
+            """)
+    List<Payment> findForProperty(UUID ownerId, UUID propertyId);
+
     List<Payment> findAllByOwnerIdOrderByCreatedAtDesc(UUID ownerId);
 
     List<Payment> findAllByResidentIdOrderByCreatedAtDesc(UUID residentId);

@@ -46,7 +46,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -63,6 +62,8 @@ public class BookingService {
     private static final ZoneId INDIA_ZONE = ZoneId.of("Asia/Kolkata");
 
     private final BookingRepository bookingRepository;
+    private final org.springframework.jdbc.core.JdbcTemplate sql;
+    private final com.pgmanagement.saas.modules.invoice.service.RentBillingCalculator calculator;
     private final ResidentAssignmentRepository residentAssignmentRepository;
     private final RentRevisionAgreementRepository rentRevisionAgreementRepository;
     private final RoomService roomService;
@@ -76,16 +77,28 @@ public class BookingService {
 
     @Transactional
     public BookingResponse createBooking(UUID ownerId, CreateBookingRequest request) {
-        residentService.validateAndAssignResidentToOwner(request.getResidentId(), ownerId);
+        long deposit = request.getSecurityDepositAmount() == null ? 0 : MoneyUtils.toPaise(request.getSecurityDepositAmount());
+        long refundable = request.getRefundableDepositPaise() == null ? deposit : request.getRefundableDepositPaise();
+        if (refundable > deposit) throw new BadRequestException("Refundable amount exceeds the security deposit");
+        sql.queryForList("SELECT id FROM users WHERE id=? FOR UPDATE", request.getResidentId());
+        var resident = residentService.validateAndAssignResidentToOwner(request.getResidentId(), ownerId);
+        // Legacy paid check-ins start regular invoice billing. Pay & Stay collects rent separately at activation.
+        boolean reserve = request.isReserve() || request.getDepositStatus() != DepositStatus.PAID
+                || request.getCheckInDate().isAfter(LocalDate.now(INDIA_ZONE))
+                || request.getRefundableDepositPaise() != null || !request.isIncludeJoiningDay();
+        if (reserve && !resident.isKycVerified()) {
+            throw new ConflictException("Verify the resident's KYC before reserving a bed");
+        }
 
-        if (bookingRepository.existsByResidentIdAndStatusIn(request.getResidentId(), OPEN_STATUSES)) {
+        if (bookingRepository.existsByResidentIdAndStatusIn(request.getResidentId(), List.of(BookingStatus.ACTIVE, BookingStatus.NOTICE_GIVEN, BookingStatus.PENDING))) {
             throw new ConflictException("Resident already has an active bed assignment");
         }
         if (bookingRepository.existsByBedIdAndStatusIn(request.getBedId(), OPEN_STATUSES)) {
             throw new ConflictException("Bed is already allocated to another open booking");
         }
 
-        Bed allocatedBed = roomService.allocateVacantBed(request.getBedId(), ownerId);
+        Bed allocatedBed = roomService.allocateVacantBed(request.getBedId(), ownerId, reserve);
+        propertyService.assertActivePropertyOwnedBy(allocatedBed.getPropertyId(), ownerId);
 
         Booking booking = Booking.builder()
                 .ownerId(ownerId)
@@ -98,14 +111,23 @@ public class BookingService {
                 .securityDepositAmount(request.getSecurityDepositAmount() != null
                         ? request.getSecurityDepositAmount()
                         : BigDecimal.ZERO)
-                .depositStatus(request.getDepositStatus() != null
-                        ? request.getDepositStatus()
-                        : DepositStatus.PENDING)
-                .status(BookingStatus.ACTIVE)
+                .includeJoiningDay(request.isIncludeJoiningDay())
+                .originalRentPaise(MoneyUtils.toPaise(request.getAgreedMonthlyRent()))
+                .refundableDepositPaise(refundable)
+                .depositStatus(reserve ? DepositStatus.PENDING : DepositStatus.PAID)
+                .status(reserve ? BookingStatus.PENDING : BookingStatus.ACTIVE)
                 .notes(request.getNotes())
                 .build();
 
+        booking.setJoiningRentPaise(calculator.calculateForMonth(booking, propertyService.findEntityForRead(booking.getPropertyId()),
+                ownerProfileRepository.findByUserId(ownerId).orElse(null), booking.getOriginalRentPaise(),
+                booking.getCheckInDate()).totalAmountPaise());
         Booking savedBooking = bookingRepository.save(booking);
+        if (reserve) {
+            bookingRepository.flush();
+            stayEvent(savedBooking, ownerId, "Bed reserved", savedBooking.getCheckInDate(), null);
+            return BookingResponse.from(savedBooking);
+        }
         syncResidentAssignment(savedBooking);
         eventPublisher.publishEvent(new BookingCreatedEvent(savedBooking.getId()));
 
@@ -129,22 +151,9 @@ public class BookingService {
             String search,
             int page,
             int size) {
-        List<Booking> bookings = role == Role.OWNER
-                ? bookingRepository.findAllByOwnerId(userId)
-                : bookingRepository.findAllByResidentId(userId);
-
-        String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
-        List<BookingResponse> filtered = bookings.stream()
-                .filter(b -> status == null || b.getStatus() == status)
-                .filter(b -> propertyId == null || b.getPropertyId().equals(propertyId))
-                .filter(b -> normalizedSearch.isEmpty()
-                        || (b.getNotes() != null && b.getNotes().toLowerCase(Locale.ROOT).contains(normalizedSearch))
-                        || b.getStatus().name().toLowerCase(Locale.ROOT).contains(normalizedSearch))
-                .sorted(Comparator.comparing(Booking::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
-                .map(BookingResponse::from)
-                .toList();
-
-        return PagedResponse.ofList(filtered, page, size);
+        var bookings = bookingRepository.search(userId, role == Role.OWNER, status, propertyId,
+                search == null ? "" : search.trim().toLowerCase(Locale.ROOT), PagedResponse.request(page, size));
+        return PagedResponse.from(bookings, BookingResponse::from);
     }
 
     @Transactional(readOnly = true)
@@ -155,7 +164,7 @@ public class BookingService {
     @Transactional
     public BookingResponse updateAgreedRent(UUID bookingId, UUID ownerId, UpdateBookingRentRequest request) {
         Booking booking = findOwnedBookingEntity(bookingId, ownerId);
-        if (booking.getStatus() == BookingStatus.CHECKED_OUT || booking.getStatus() == BookingStatus.CANCELLED) {
+        if (booking.getStatus() == BookingStatus.PENDING || booking.getStatus() == BookingStatus.CHECKED_OUT || booking.getStatus() == BookingStatus.CANCELLED) {
             throw new BadRequestException("Cannot modify rent for a closed booking");
         }
         booking.setAgreedMonthlyRent(request.getAgreedMonthlyRent());
@@ -170,11 +179,29 @@ public class BookingService {
 
     @Transactional
     public BookingResponse giveNotice(UUID bookingId, UUID userId, Role role, GiveNoticeRequest request) {
-        Booking booking = findScopedBooking(bookingId, userId, role);
+        Booking booking = bookingRepository.lockById(bookingId)
+                .filter(b -> userId.equals(role == Role.OWNER ? b.getOwnerId() : b.getResidentId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
         if (booking.getStatus() != BookingStatus.ACTIVE) {
             throw new BadRequestException("Notice can only be submitted for an ACTIVE booking");
         }
+        if (request.getExpectedCheckOutDate().isBefore(LocalDate.now(INDIA_ZONE))
+                || request.getExpectedCheckOutDate().isBefore(booking.getCheckInDate())) {
+            throw new BadRequestException("Invalid departure date");
+        }
+        booking.setOwnerInitiated(role == Role.OWNER);
+        booking.setNoticeApproved(role == Role.OWNER);
         booking.setStatus(BookingStatus.NOTICE_GIVEN);
+        String event = role == Role.OWNER ? "Removal scheduled" : "Move-out requested";
+        if (role == Role.RESIDENT) {
+            var policy = propertyService.findEntityForRead(booking.getPropertyId());
+            LocalDate due = policy.noticeDueDate(request.getExpectedCheckOutDate());
+            LocalDate submitted = LocalDate.now(INDIA_ZONE);
+            booking.setNoticeDueDate(due);
+            booking.setNoticeSubmittedDate(submitted);
+            if (submitted.isAfter(due)) event = "Late move-out request for review";
+        }
+        stayEvent(booking, userId, event, request.getExpectedCheckOutDate(), request.getNotes());
         booking.setExpectedCheckOutDate(request.getExpectedCheckOutDate());
         if (request.getNotes() != null && !request.getNotes().isBlank()) {
             booking.setNotes(request.getNotes().trim());
@@ -187,7 +214,8 @@ public class BookingService {
 
     @Transactional
     public BookingResponse checkout(UUID bookingId, UUID ownerId, CheckoutRequest request) {
-        Booking booking = findOwnedBookingEntity(bookingId, ownerId);
+        Booking booking = bookingRepository.lockById(bookingId).filter(b -> ownerId.equals(b.getOwnerId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Booking not found"));
         if (booking.getStatus() != BookingStatus.ACTIVE && booking.getStatus() != BookingStatus.NOTICE_GIVEN) {
             throw new BadRequestException("Only ACTIVE or NOTICE_GIVEN bookings can be checked out");
         }
@@ -195,9 +223,13 @@ public class BookingService {
         LocalDate checkOutDate = (request != null && request.getActualCheckOutDate() != null)
                 ? request.getActualCheckOutDate()
                 : LocalDate.now(INDIA_ZONE);
+        if (checkOutDate.isAfter(LocalDate.now(INDIA_ZONE)) || checkOutDate.isBefore(booking.getCheckInDate())) {
+            throw new BadRequestException("Confirm checkout only on or after physical departure");
+        }
+        stayEvent(booking, ownerId, "Checked out", checkOutDate, request == null ? null : request.getNotes());
         booking.setActualCheckOutDate(checkOutDate);
         booking.setStatus(BookingStatus.CHECKED_OUT);
-        if (request != null && request.getDepositStatus() != null) {
+        if (booking.getJoiningReference() == null && request != null && request.getDepositStatus() != null) {
             booking.setDepositStatus(request.getDepositStatus());
         }
         if (request != null && request.getNotes() != null && !request.getNotes().isBlank()) {
@@ -305,7 +337,15 @@ public class BookingService {
                 .orElseThrow(() -> new ResourceNotFoundException("No active PG booking found for resident"));
     }
 
-    private void syncResidentAssignment(Booking booking) {
+    void stayEvent(Booking booking, UUID actor, String event, LocalDate date, String notes) {
+        sql.update("INSERT INTO stay_events(id, booking_id, actor_id, event_type, effective_date, notes) VALUES(?,?,?,?,?,?)",
+                UUID.randomUUID(), booking.getId(), actor, event, date, notes);
+        UUID recipient = actor.equals(booking.getOwnerId()) ? booking.getResidentId() : booking.getOwnerId();
+        notificationService.createNotification(recipient, booking.getOwnerId(), event,
+                event + (date == null ? "" : " • " + date), NotificationType.BOOKING, booking.getId());
+    }
+
+    void syncResidentAssignment(Booking booking) {
         ResidentAssignment assignment = residentAssignmentRepository.findByBookingId(booking.getId())
                 .orElseGet(() -> ResidentAssignment.builder()
                         .id(booking.getId())
@@ -328,7 +368,7 @@ public class BookingService {
     public RentRevisionResponse proposeRentRevision(
             UUID bookingId, UUID ownerId, ProposeRentRevisionRequest request) {
         Booking booking = findOwnedBookingEntity(bookingId, ownerId);
-        if (booking.getStatus() == BookingStatus.CHECKED_OUT || booking.getStatus() == BookingStatus.CANCELLED) {
+        if (booking.getStatus() == BookingStatus.PENDING || booking.getStatus() == BookingStatus.CHECKED_OUT || booking.getStatus() == BookingStatus.CANCELLED) {
             throw new BadRequestException("Cannot propose a rent revision for a closed booking");
         }
         syncResidentAssignment(booking);

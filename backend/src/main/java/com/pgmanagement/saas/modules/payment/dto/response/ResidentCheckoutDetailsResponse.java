@@ -45,6 +45,7 @@ public class ResidentCheckoutDetailsResponse {
     private String ownerUpiId;
     private String ownerUpiPayeeName;
     private String upiDeepLink;
+    private UUID intentReference;
     private String bankAccountHolder;
     private String bankName;
     private String bankAccountNumber;

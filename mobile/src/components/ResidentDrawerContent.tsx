@@ -1,21 +1,27 @@
 import React, { useCallback, useMemo } from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet, Platform, SafeAreaView } from 'react-native';
 import {
-  Home,
-  Bed,
-  CreditCard,
-  AlertTriangle,
-  User,
-  LogOut,
-  Menu,
-  LucideIcon,
-} from 'lucide-react-native';
+  Alert,
+  View,
+  Text,
+  Image,
+  TouchableOpacity,
+  StyleSheet,
+  useWindowDimensions,
+  ScrollView,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Home from 'lucide-react-native/icons/house';
+import Bed from 'lucide-react-native/icons/bed';
+import CreditCard from 'lucide-react-native/icons/credit-card';
+import AlertTriangle from 'lucide-react-native/icons/triangle-alert';
+import User from 'lucide-react-native/icons/user';
+import LogOut from 'lucide-react-native/icons/log-out';
+import Menu from 'lucide-react-native/icons/menu';
 import {
-  DrawerContentScrollView,
   DrawerContentComponentProps,
   DrawerNavigationProp,
 } from '@react-navigation/drawer';
-import { DrawerActions, getFocusedRouteNameFromRoute } from '@react-navigation/native';
+import { DrawerActions } from '@react-navigation/native';
 import type { ResidentTabParamList } from '../navigation/ResidentTabNavigator';
 import type { ResidentDrawerParamList } from '../navigation/ResidentDrawerNavigator';
 import { useAuth } from '../context/AuthContext';
@@ -32,8 +38,6 @@ import {
   RESIDENT_DRAWER_RADII,
 } from '../theme/residentDrawerTheme';
 
-
-
 interface MenuSection {
   label: string;
   items: MenuItem[];
@@ -42,7 +46,7 @@ interface MenuSection {
 interface MenuItem {
   name: keyof ResidentTabParamList;
   label: string;
-  icon: LucideIcon;
+  icon: typeof Home;
   badge?: string | number;
 }
 
@@ -58,24 +62,22 @@ const MENU_SECTIONS: MenuSection[] = [
   },
   {
     label: 'SERVICES',
-    items: [
-      { name: 'ResidentProfile', label: 'My Profile', icon: User },
-    ],
+    items: [{ name: 'ResidentProfile', label: 'My Profile', icon: User }],
   },
 ];
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: RESIDENT_DRAWER_COLORS.warmIvory,
+    backgroundColor: RESIDENT_DRAWER_COLORS.surface,
   },
   safeArea: {
     flex: 1,
-    backgroundColor: RESIDENT_DRAWER_COLORS.warmIvory,
+    backgroundColor: RESIDENT_DRAWER_COLORS.surface,
   },
   header: {
-    backgroundColor: RESIDENT_DRAWER_COLORS.forestGreen,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
+    backgroundColor: RESIDENT_DRAWER_COLORS.primaryDark,
+    paddingTop: 16,
     paddingBottom: RESIDENT_DRAWER_SPACING.xl,
     paddingHorizontal: RESIDENT_DRAWER_SPACING.lg,
     borderBottomLeftRadius: RESIDENT_DRAWER_RADII.xl,
@@ -106,7 +108,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: RESIDENT_DRAWER_SPACING.md,
     padding: RESIDENT_DRAWER_SPACING.md,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: RESIDENT_DRAWER_COLORS.pureWhite,
     borderRadius: RESIDENT_DRAWER_RADII.lg,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.15)',
@@ -118,20 +120,20 @@ const styles = StyleSheet.create({
     width: RESIDENT_DRAWER_AVATAR_SIZE,
     height: RESIDENT_DRAWER_AVATAR_SIZE,
     borderRadius: RESIDENT_DRAWER_AVATAR_SIZE / 2,
-    backgroundColor: RESIDENT_DRAWER_COLORS.forestGreenLight,
+    backgroundColor: RESIDENT_DRAWER_COLORS.primaryDark,
   },
   avatarInitials: {
     width: RESIDENT_DRAWER_AVATAR_SIZE,
     height: RESIDENT_DRAWER_AVATAR_SIZE,
     borderRadius: RESIDENT_DRAWER_AVATAR_SIZE / 2,
-    backgroundColor: RESIDENT_DRAWER_COLORS.forestGreenLight,
+    backgroundColor: RESIDENT_DRAWER_COLORS.primaryDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarInitialsText: {
     fontSize: 20,
     fontWeight: '700',
-    color: RESIDENT_DRAWER_COLORS.ivoryText,
+    color: RESIDENT_DRAWER_COLORS.onPrimary,
   },
   residentInfo: {
     flex: 1,
@@ -156,13 +158,14 @@ const styles = StyleSheet.create({
   menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: RESIDENT_DRAWER_ITEM_HEIGHT,
+    minHeight: RESIDENT_DRAWER_ITEM_HEIGHT,
+    paddingVertical: 8,
     paddingHorizontal: RESIDENT_DRAWER_SPACING.md,
     borderRadius: RESIDENT_DRAWER_RADII.md,
     gap: RESIDENT_DRAWER_SPACING.md,
   },
   menuItemActive: {
-    backgroundColor: RESIDENT_DRAWER_COLORS.forestGreen,
+    backgroundColor: RESIDENT_DRAWER_COLORS.primaryDark,
   },
   menuItemInactive: {
     backgroundColor: 'transparent',
@@ -179,15 +182,15 @@ const styles = StyleSheet.create({
   badgeContainer: {
     marginLeft: 'auto',
     minWidth: 20,
-    height: 20,
+    minHeight: 20,
     borderRadius: RESIDENT_DRAWER_RADII.pill,
-    backgroundColor: RESIDENT_DRAWER_COLORS.tangerine,
+    backgroundColor: RESIDENT_DRAWER_COLORS.error,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
   badgeContainerActive: {
-    backgroundColor: RESIDENT_DRAWER_COLORS.ivoryTextMuted,
+    backgroundColor: RESIDENT_DRAWER_COLORS.tint,
   },
   badgeText: {
     fontSize: 11,
@@ -196,18 +199,19 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
   badgeTextActive: {
-    color: RESIDENT_DRAWER_COLORS.forestGreen,
+    color: RESIDENT_DRAWER_COLORS.primary,
   },
   divider: {
     height: 1,
-    backgroundColor: RESIDENT_DRAWER_COLORS.ivoryBorder,
+    backgroundColor: RESIDENT_DRAWER_COLORS.line,
     marginVertical: RESIDENT_DRAWER_SPACING.xs,
     marginHorizontal: RESIDENT_DRAWER_SPACING.sm,
   },
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: RESIDENT_DRAWER_ITEM_HEIGHT,
+    minHeight: RESIDENT_DRAWER_ITEM_HEIGHT,
+    paddingVertical: 8,
     paddingHorizontal: RESIDENT_DRAWER_SPACING.md,
     borderRadius: RESIDENT_DRAWER_RADII.md,
     backgroundColor: RESIDENT_DRAWER_COLORS.errorRedSoft,
@@ -231,14 +235,21 @@ function getInitials(name: string): string {
 export function ResidentDrawerContent(props: DrawerContentComponentProps) {
   const { navigation, state } = props;
   const typedNavigation = navigation as unknown as DrawerNavigationProp<ResidentDrawerParamList> & {
-  navigate: (routeName: 'ResidentStack', params: { screen: 'ResidentTabs'; params?: { screen?: keyof ResidentTabParamList } }) => void;
-};
+    navigate: (
+      routeName: 'ResidentStack',
+      params: { screen: 'ResidentTabs'; params?: { screen?: keyof ResidentTabParamList } }
+    ) => void;
+  };
   const { user, signOut } = useAuth();
   const { residentDashboard } = usePortalData();
 
   const activeDrawerRoute = state.routes[state.index];
-  const currentRouteName =
-    getFocusedRouteNameFromRoute(activeDrawerRoute) ?? 'ResidentHome';
+  const stack = activeDrawerRoute.state;
+  const tabs = stack?.routes.find((route) => route.name === 'ResidentTabs')?.state;
+  const currentRouteName = tabs?.routes[tabs.index ?? 0]?.name ?? 'ResidentHome';
+  const { width, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const compact = width / fontScale < 350;
 
   // Compute badge counts from resident dashboard data
   const badgeCounts = useMemo(() => {
@@ -266,31 +277,54 @@ export function ResidentDrawerContent(props: DrawerContentComponentProps) {
     if (room.propertyName) parts.push(room.propertyName);
     if (room.roomNumber) parts.push(`Room ${room.roomNumber}`);
     if (room.bedNumber) parts.push(`Bed ${room.bedNumber}`);
-    return parts.join(' Â· ');
+    return parts.join(' · ');
   }, [residentDashboard?.assignedRoom]);
 
   const avatarSource = user?.profilePhotoUrl;
 
   // Navigation handler for menu items
-  const handleMenuPress = useCallback((name: keyof ResidentTabParamList) => {
-    if (currentRouteName !== name) {
-      typedNavigation.navigate('ResidentStack', {
-        screen: 'ResidentTabs',
-        params: { screen: name },
-      });
-    }
-    typedNavigation.dispatch(DrawerActions.closeDrawer());
-  }, [typedNavigation, currentRouteName]);
+  const handleMenuPress = useCallback(
+    (name: keyof ResidentTabParamList) => {
+      if (currentRouteName !== name) {
+        typedNavigation.navigate('ResidentStack', {
+          screen: 'ResidentTabs',
+          params: { screen: name },
+        });
+      }
+      typedNavigation.dispatch(DrawerActions.closeDrawer());
+    },
+    [typedNavigation, currentRouteName]
+  );
 
   // Logout handler
   const handleLogout = useCallback(() => {
-    signOut();
     typedNavigation.dispatch(DrawerActions.closeDrawer());
+    Alert.alert(
+      'Log out of GrihaSutra?',
+      'You can sign in again using your registered phone number.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Log Out',
+          style: 'destructive',
+          onPress: () => {
+            requestAnimationFrame(() => {
+              void signOut();
+            });
+          },
+        },
+      ],
+      { cancelable: true }
+    );
   }, [typedNavigation, signOut]);
 
   const isItemActive = (name: keyof ResidentTabParamList) => currentRouteName === name;
 
-  const renderMenuItem = ({ name, label, icon: Icon, badge }: MenuItem, sectionIndex: number, itemIndex: number) => {
+  const renderMenuItem = (
+    { name, label, icon: Icon, badge }: MenuItem,
+    sectionIndex: number,
+    itemIndex: number
+  ) => {
     const active = isItemActive(name);
     const badgeValue = badgeCounts[name as keyof typeof badgeCounts] ?? badge;
     const showBadge = typeof badgeValue === 'number' && badgeValue > 0;
@@ -299,10 +333,7 @@ export function ResidentDrawerContent(props: DrawerContentComponentProps) {
       <TouchableOpacity
         key={`${sectionIndex}-${itemIndex}`}
         onPress={() => handleMenuPress(name)}
-        style={[
-          styles.menuItem,
-          active ? styles.menuItemActive : styles.menuItemInactive,
-        ]}
+        style={[styles.menuItem, active ? styles.menuItemActive : styles.menuItemInactive]}
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityState={{ selected: active }}
@@ -311,22 +342,14 @@ export function ResidentDrawerContent(props: DrawerContentComponentProps) {
         <View style={styles.iconContainer}>
           <Icon
             size={RESIDENT_DRAWER_ICON_SIZE}
-            color={active ? RESIDENT_DRAWER_COLORS.pureWhite : RESIDENT_DRAWER_COLORS.forestTextMuted}
+            color={active ? RESIDENT_DRAWER_COLORS.pureWhite : RESIDENT_DRAWER_COLORS.muted}
             strokeWidth={active ? 2.5 : 2}
           />
         </View>
-        <Text style={active ? styles.menuItemTextActive : styles.menuItemText}>
-          {label}
-        </Text>
+        <Text style={[active ? styles.menuItemTextActive : styles.menuItemText, { flexShrink: 1 }]}>{label}</Text>
         {showBadge && (
-          <View style={[
-            styles.badgeContainer,
-            active && styles.badgeContainerActive,
-          ]}>
-            <Text style={[
-              styles.badgeText,
-              active && styles.badgeTextActive,
-            ]}>
+          <View style={[styles.badgeContainer, active && styles.badgeContainerActive]}>
+            <Text style={[styles.badgeText, active && styles.badgeTextActive]}>
               {badgeValue > 9 ? '9+' : badgeValue}
             </Text>
           </View>
@@ -343,36 +366,34 @@ export function ResidentDrawerContent(props: DrawerContentComponentProps) {
   );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
+    <View style={[styles.safeArea, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <ScrollView style={styles.container}>
         {/* Header with Brand & Resident Info */}
         <View style={styles.header}>
           <View style={styles.brandRow}>
             <View style={styles.brandIconContainer}>
-              <Menu size={24} color={RESIDENT_DRAWER_COLORS.ivoryText} strokeWidth={2.5} />
+              <Menu size={24} color={RESIDENT_DRAWER_COLORS.onPrimary} strokeWidth={2.5} />
             </View>
             <View style={styles.brandTextContainer}>
               <Text style={styles.brandTitle}>GrihaSutra</Text>
-              <Text style={styles.brandSubtitle}>Resident Portal</Text>
+              <Text style={styles.brandSubtitle}>Tenant</Text>
             </View>
           </View>
 
-          <View style={styles.residentCard}>
+          <View style={[styles.residentCard, compact && { flexDirection: 'column', alignItems: 'flex-start' }]}>
             <View style={styles.avatarContainer}>
               {avatarSource ? (
-                <Image
-                  source={{ uri: avatarSource }}
-                  style={styles.avatar}
-                  resizeMode="cover"
-                />
+                <Image source={{ uri: avatarSource }} style={styles.avatar} resizeMode="cover" />
               ) : (
                 <View style={styles.avatarInitials}>
                   <Text style={styles.avatarInitialsText}>{getInitials(residentName)}</Text>
                 </View>
               )}
             </View>
-            <View style={styles.residentInfo}>
-              <Text style={styles.residentName} numberOfLines={1}>{residentName}</Text>
+            <View style={[styles.residentInfo, compact && { flex: 0 }]}>
+              <Text style={styles.residentName}>
+                {residentName}
+              </Text>
               {residentPhone && <Text style={styles.residentPhone}>{residentPhone}</Text>}
               {residentProperty && <Text style={styles.residentProperty}>{residentProperty}</Text>}
             </View>
@@ -380,10 +401,7 @@ export function ResidentDrawerContent(props: DrawerContentComponentProps) {
         </View>
 
         {/* Menu Content */}
-        <DrawerContentScrollView
-          style={styles.content}
-          contentContainerStyle={{ flexGrow: 1 }}
-        >
+        <View style={styles.content}>
           {MENU_SECTIONS.map((section, index) => renderSection(section, index))}
 
           <View style={styles.divider} />
@@ -397,13 +415,17 @@ export function ResidentDrawerContent(props: DrawerContentComponentProps) {
             accessibilityLabel="Logout"
           >
             <View style={styles.iconContainer}>
-              <LogOut size={RESIDENT_DRAWER_ICON_SIZE} color={RESIDENT_DRAWER_COLORS.errorRed} strokeWidth={2} />
+              <LogOut
+                size={RESIDENT_DRAWER_ICON_SIZE}
+                color={RESIDENT_DRAWER_COLORS.errorRed}
+                strokeWidth={2}
+              />
             </View>
             <Text style={styles.logoutText}>Logout</Text>
           </TouchableOpacity>
-        </DrawerContentScrollView>
-      </View>
-    </SafeAreaView>
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 

@@ -49,6 +49,12 @@ public class VerifiedPaymentController {
         return ResponseEntity.ok(ApiResponse.success(details));
     }
 
+    @PostMapping("/resident/checkout-details/{invoiceId}")
+    @PreAuthorize("hasRole('RESIDENT')")
+    public ApiResponse<ResidentCheckoutDetailsResponse> startCheckout(@PathVariable UUID invoiceId) {
+        return ApiResponse.success(verifiedPaymentService.initiate(invoiceId, TenantContext.currentUserId()));
+    }
+
     @PostMapping("/submissions")
     @PreAuthorize("hasRole('RESIDENT')")
     @Operation(summary = "Submit UTR/reference details after paying directly to owner UPI or bank account (sets PENDING_VERIFICATION)")

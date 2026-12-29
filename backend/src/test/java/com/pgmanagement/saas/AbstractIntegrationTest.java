@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pgmanagement.saas.modules.auth.firebase.FirebaseTokenDetails;
 import com.pgmanagement.saas.modules.auth.firebase.FirebaseTokenVerifier;
+import com.pgmanagement.saas.modules.resident.whatsapp.MockWhatsAppProvider;
 import com.pgmanagement.saas.modules.users.entity.Role;
 import com.pgmanagement.saas.modules.users.entity.User;
 import com.pgmanagement.saas.modules.users.repository.UserRepository;
@@ -25,7 +26,8 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+// Keep OTP and token revocation fixtures in the isolated test store, never a developer's Redis.
+@SpringBootTest(properties = "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
@@ -33,6 +35,9 @@ public abstract class AbstractIntegrationTest {
 
     @Autowired
     protected MockMvc mockMvc;
+
+    @Autowired
+    protected MockWhatsAppProvider mockWhatsApp;
 
     @Autowired
     protected ObjectMapper objectMapper;
@@ -100,12 +105,21 @@ public abstract class AbstractIntegrationTest {
     }
 
     protected String createResidentInvitation(AuthSession owner, String residentProfileId) throws Exception {
-        return extractData(mockMvc.perform(post("/residents/" + residentProfileId + "/invitations")
+        return readMockInvitation(mockMvc.perform(post("/residents/" + residentProfileId + "/invitations")
                         .header("Authorization", "Bearer " + owner.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isCreated())
-                .andReturn()).path("inviteCode").asText();
+                .andReturn());
+    }
+
+    protected String readMockInvitation(MvcResult result) throws Exception {
+        JsonNode data = extractData(result);
+        org.junit.jupiter.api.Assertions.assertFalse(data.has("inviteCode"));
+        org.junit.jupiter.api.Assertions.assertEquals("MOCKED", data.path("deliveryStatus").asText());
+        String code = mockWhatsApp.takeCode(java.util.UUID.fromString(data.path("id").asText()));
+        org.junit.jupiter.api.Assertions.assertNotNull(code);
+        return code;
     }
 
     protected AuthSession authenticateAllowlistedOwnerOne() throws Exception {

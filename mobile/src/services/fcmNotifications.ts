@@ -5,12 +5,17 @@ import { pgApi } from '../api/pgApi';
 type MessagingModule = () => {
   requestPermission?: () => Promise<number>;
   getToken?: () => Promise<string>;
+  onNotificationOpenedApp?: (cb: () => void) => () => void;
+  getInitialNotification?: () => Promise<unknown>;
   onMessage?: (cb: (remoteMessage: { data?: Record<string, string> }) => void) => () => void;
   onTokenRefresh?: (cb: (token: string) => void) => () => void;
 };
 
 let lastRegisteredToken: string | null = null;
 let lastSyncedUserTokenKey: string | null = null;
+// Ignore late permission/token results for an account that has already signed out.
+let sessionVersion = 0;
+const registrations = new Set<Promise<void>>();
 let syncInFlight: Promise<string | null> | null = null;
 
 function resolveMessagingModule(): MessagingModule | null {
@@ -29,11 +34,13 @@ async function registerTokenSafely(token: string, userId?: string): Promise<void
   if (lastSyncedUserTokenKey === userTokenKey) {
     return;
   }
+  const registration = pgApi.registerDeviceToken({
+    token,
+    platform: Platform.OS === 'ios' ? 'IOS' : 'ANDROID',
+  });
+  registrations.add(registration);
   try {
-    await pgApi.registerDeviceToken({
-      token,
-      platform: Platform.OS === 'ios' ? 'IOS' : 'ANDROID',
-    });
+    await registration;
     lastSyncedUserTokenKey = userTokenKey;
   } catch (error) {
     // Switching accounts on one device or concurrent registration can hit unique token constraint
@@ -42,6 +49,8 @@ async function registerTokenSafely(token: string, userId?: string): Promise<void
       return;
     }
     throw error;
+  } finally {
+    registrations.delete(registration);
   }
 }
 
@@ -57,19 +66,21 @@ export async function syncFcmDeviceToken(userId?: string): Promise<string | null
     return null;
   }
 
+  const version = sessionVersion;
   syncInFlight = (async () => {
     try {
       const messaging = messagingFactory();
       await messaging.requestPermission?.();
+      if (version !== sessionVersion) return null;
       const token = await messaging.getToken?.();
-      if (!token) return null;
+      if (version !== sessionVersion || !token) return null;
       lastRegisteredToken = token;
       await registerTokenSafely(token, userId);
       return token;
     } catch {
       return null;
     } finally {
-      syncInFlight = null;
+      if (version === sessionVersion) syncInFlight = null;
     }
   })();
 
@@ -86,7 +97,9 @@ export function subscribeForegroundPushUpdates(onPaymentOrInvoiceEvent: () => vo
     const unsubMsg = messaging.onMessage?.(() => {
       onPaymentOrInvoiceEvent();
     });
+    const version = sessionVersion;
     const unsubToken = messaging.onTokenRefresh?.((newToken: string) => {
+      if (version !== sessionVersion) return;
       lastRegisteredToken = newToken;
       lastSyncedUserTokenKey = null;
       registerTokenSafely(newToken).catch(() => undefined);
@@ -100,7 +113,31 @@ export function subscribeForegroundPushUpdates(onPaymentOrInvoiceEvent: () => vo
   }
 }
 
+// Always open the signed-in account's inbox. Never accept a route or record from the push payload.
+export function subscribeNotificationOpens(openInbox: () => void) {
+  let current = true;
+  const factory = resolveMessagingModule();
+  if (!factory) return () => undefined;
+  try {
+    const messaging = factory();
+    const unsubscribe = messaging.onNotificationOpenedApp?.(openInbox);
+    messaging.getInitialNotification?.().then(message => {
+      if (current && message) openInbox();
+    }).catch(() => undefined);
+    return () => {
+      current = false;
+      unsubscribe?.();
+    };
+  } catch {
+    return () => undefined;
+  }
+}
+
 export async function unregisterFcmDeviceToken(): Promise<void> {
+  sessionVersion++;
+  syncInFlight = null;
+  // Complete outstanding writes before deactivation, while the session can still authorize it.
+  if (registrations.size > 0) await Promise.allSettled(registrations);
   lastSyncedUserTokenKey = null;
   if (!lastRegisteredToken) return;
   const tok = lastRegisteredToken;

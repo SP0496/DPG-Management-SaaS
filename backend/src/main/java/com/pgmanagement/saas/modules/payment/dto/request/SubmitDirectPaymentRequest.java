@@ -16,11 +16,13 @@ public class SubmitDirectPaymentRequest {
 
     @NotNull(message = "Invoice ID is required")
     private UUID invoiceId;
+    private UUID intentReference;
 
     @NotNull(message = "Payment method is required")
     private PaymentMethod paymentMethod;
 
     @DecimalMin(value = "1.00", message = "Payment amount must be at least 1.00 INR")
+    @jakarta.validation.constraints.Digits(integer = 10, fraction = 2)
     private BigDecimal amount;
 
     @NotBlank(message = "UTR / transaction reference number is required")

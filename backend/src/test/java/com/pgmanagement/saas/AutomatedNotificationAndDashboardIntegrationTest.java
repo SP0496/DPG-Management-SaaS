@@ -6,11 +6,8 @@ import com.pgmanagement.saas.modules.invoice.repository.BillingJobRunRepository;
 import com.pgmanagement.saas.modules.invoice.service.RentAutomationService;
 import com.pgmanagement.saas.modules.notification.repository.NotificationRepository;
 import com.pgmanagement.saas.modules.notification.service.AutomatedNotificationService;
-import com.pgmanagement.saas.modules.owner.entity.GatewayKycStatus;
 import com.pgmanagement.saas.modules.owner.entity.OwnerProfile;
 import com.pgmanagement.saas.modules.owner.repository.OwnerProfileRepository;
-import com.pgmanagement.saas.modules.payment.gateway.EasebuzzHashUtil;
-import com.pgmanagement.saas.modules.payment.gateway.EasebuzzHttpClient;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,8 +47,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 class AutomatedNotificationAndDashboardIntegrationTest extends AbstractIntegrationTest {
 
-    private static final String TEST_KEY = "TEST_EASEBUZZ_KEY";
-    private static final String TEST_SALT = "TEST_EASEBUZZ_SALT";
     private static final ZoneId INDIA_ZONE = ZoneId.of("Asia/Kolkata");
 
     @Autowired
@@ -75,8 +70,6 @@ class AutomatedNotificationAndDashboardIntegrationTest extends AbstractIntegrati
     @Autowired
     private EntityManager entityManager;
 
-    @MockBean
-    private EasebuzzHttpClient easebuzzHttpClient;
 
     @Test
     void dueOverdueSevenDayCadencePreferencesAndRestartCatchUpAreStrictlyDeduplicated() throws Exception {
@@ -140,202 +133,6 @@ class AutomatedNotificationAndDashboardIntegrationTest extends AbstractIntegrati
         // 5. Cycle 2 at +14 days
         automatedNotificationService.runDueAndOverdueReminders(overdueStart.plusDays(14));
         assertEquals(baselineRes1 + 5, notificationRepository.findAllByRecipientIdOrderByCreatedAtDesc(res1Id).size());
-    }
-
-    @Test
-    void paymentSuccessExceptionsOwnerDashboardMetricsAndMultiOwnerIsolationWorkEndToEnd() throws Exception {
-        AuthSession owner1 = authenticateAllowlistedOwnerOne();
-        AuthSession owner2 = authenticateAllowlistedOwnerTwo();
-
-        String propId = createProperty(owner1, "AutoOps PG", "Bengaluru", 25, 3, 0);
-        String roomId = createRoom(owner1, propId, "301", 3, "DOUBLE", 11000);
-        String bed1Id = addBed(owner1, roomId, "301-A");
-        String bed2Id = addBed(owner1, roomId, "301-B");
-        String bed3Id = addBed(owner1, roomId, "301-C");
-
-        // Configure owner1 KYC as REJECTED first to test onboarding exception alert & dashboard surfacing
-        mockMvc.perform(put("/owners/me")
-                        .header("Authorization", "Bearer " + owner1.accessToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"businessName\":\"AutoOps PG Holdings\"}"))
-                .andExpect(status().isOk());
-        OwnerProfile op = ownerProfileRepository.findByUserId(UUID.fromString(owner1.userId())).orElseThrow();
-        op.setGatewayKycStatus(GatewayKycStatus.REJECTED);
-        ownerProfileRepository.save(op);
-
-        JsonNode res1 = onboardResident(owner1, "+919844000011", "Divya Success");
-        JsonNode res2 = onboardResident(owner1, "+919844000012", "Karan Fail");
-        JsonNode res3 = onboardResident(owner1, "+919844000013", "Nikhil Upcoming");
-
-        String b1 = createBooking(owner1, res1.path("userId").asText(), bed1Id, 11000);
-        String b2 = createBooking(owner1, res2.path("userId").asText(), bed2Id, 11000);
-        String b3 = createBooking(owner1, res3.path("userId").asText(), bed3Id, 11000);
-
-        AuthSession s1 = authenticateEstablishedResident("uid-divya", "+919844000011", null);
-        AuthSession s2 = authenticateEstablishedResident("uid-karan", "+919844000012", null);
-
-        LocalDate today = LocalDate.now(INDIA_ZONE);
-        LocalDate upcomingDue = today.plusDays(12);
-        String inv1Id = createManualInvoice(owner1, b1, today.withDayOfMonth(1), upcomingDue);
-        String inv2Id = createManualInvoice(owner1, b2, today.withDayOfMonth(1), upcomingDue);
-        createManualInvoice(owner1, b3, today.withDayOfMonth(1), upcomingDue);
-
-        // Fix KYC back to APPROVED before initiating gateway orders, after verifying onboarding sweep
-        int onboardingSent = automatedNotificationService.checkOwnerOnboardingExceptions(today);
-        assertEquals(1, onboardingSent);
-        assertEquals(0, automatedNotificationService.checkOwnerOnboardingExceptions(today));
-        op.setGatewayKycStatus(GatewayKycStatus.APPROVED);
-        ownerProfileRepository.save(op);
-
-        long ownerNotifsBeforeSuccess = notificationRepository
-                .findAllByRecipientIdOrderByCreatedAtDesc(UUID.fromString(owner1.userId()))
-                .size();
-
-        when(easebuzzHttpClient.postForm(contains("/payment/initiateLink"), anyMap()))
-                .thenReturn("{\"status\":1,\"data\":\"EBZ_STAGE3_1\"}", "{\"status\":1,\"data\":\"EBZ_STAGE3_2\"}");
-
-        // 1. Order 1 succeeds via webhook -> Resident notified; Owner NOT spammed for routine payment
-        MvcResult o1Res = mockMvc.perform(post("/payments/gateway/orders")
-                        .header("Authorization", "Bearer " + s1.accessToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "invoiceId", inv1Id,
-                                "paymentMethod", "UPI",
-                                "idempotencyKey", "idem-stage3-success"
-                        ))))
-                .andExpect(status().isCreated())
-                .andReturn();
-        String order1Id = extractData(o1Res).path("id").asText();
-        String txn1Id = extractData(o1Res).path("merchantTxnId").asText();
-
-        Map<String, String> webhook = new LinkedHashMap<>();
-        webhook.put("key", TEST_KEY);
-        webhook.put("txnid", txn1Id);
-        webhook.put("amount", "11000.00");
-        webhook.put("productinfo", "StayLedger Rent");
-        webhook.put("firstname", "Divya Success");
-        webhook.put("email", "divya@example.com");
-        webhook.put("udf1", order1Id);
-        webhook.put("udf2", inv1Id);
-        webhook.put("udf3", owner1.userId());
-        webhook.put("status", "success");
-        webhook.put("easepayid", "EBZ_S3_PAY_1");
-        webhook.put("bank_ref_num", "UTR_S3_1122");
-        webhook.put("mode", "UPI");
-        webhook.put("hash", EasebuzzHashUtil.generateReverseHash(webhook, TEST_SALT));
-
-        var whReq = post("/payments/gateway/webhooks/easebuzz").contentType(MediaType.APPLICATION_FORM_URLENCODED);
-        webhook.forEach(whReq::param);
-        mockMvc.perform(whReq).andExpect(status().isOk());
-
-        long ownerNotifsAfterSuccess = notificationRepository
-                .findAllByRecipientIdOrderByCreatedAtDesc(UUID.fromString(owner1.userId()))
-                .size();
-        assertEquals(ownerNotifsBeforeSuccess, ownerNotifsAfterSuccess);
-
-        // Resident received Payment Received notification
-        assertTrue(notificationRepository
-                .findAllByRecipientIdOrderByCreatedAtDesc(UUID.fromString(res1.path("userId").asText()))
-                .stream()
-                .anyMatch(n -> "GATEWAY_PAYMENT_SUCCESS".equals(n.getTargetType())));
-
-        // 2. Order 2 starts PENDING (prolonged >30m check), fails reconciliation first, then fails at gateway
-        MvcResult o2Res = mockMvc.perform(post("/payments/gateway/orders")
-                        .header("Authorization", "Bearer " + s2.accessToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "invoiceId", inv2Id,
-                                "paymentMethod", "CREDIT_CARD",
-                                "idempotencyKey", "idem-stage3-fail"
-                        ))))
-                .andExpect(status().isCreated())
-                .andReturn();
-        String order2Id = extractData(o2Res).path("id").asText();
-        String txn2Id = extractData(o2Res).path("merchantTxnId").asText();
-
-        // Backdate created_at by 45 minutes in DB to simulate prolonged stuck pending order
-        entityManager.flush();
-        jdbcTemplate.update(
-                "UPDATE payment_orders SET created_at = ? WHERE id = ?",
-                Timestamp.from(Instant.now().minus(45, ChronoUnit.MINUTES)),
-                UUID.fromString(order2Id));
-        entityManager.clear();
-
-        AutomatedNotificationService.NotificationSweepResult sweep =
-                automatedNotificationService.checkProlongedPendingOrders(Instant.now());
-        assertEquals(1, sweep.residentNotificationsSent());
-        assertEquals(1, sweep.ownerAlertsSent());
-        AutomatedNotificationService.NotificationSweepResult dupSweep =
-                automatedNotificationService.checkProlongedPendingOrders(Instant.now());
-        assertEquals(0, dupSweep.residentNotificationsSent());
-        assertEquals(0, dupSweep.ownerAlertsSent());
-
-        // Reconciliation failure triggers Owner exception alert
-        when(easebuzzHttpClient.postForm(contains("/transaction/v2.1/retrieve"), anyMap()))
-                .thenThrow(new RuntimeException("Easebuzz timeout"));
-        mockMvc.perform(post("/payments/gateway/reconcile")
-                        .header("Authorization", "Bearer " + owner1.accessToken()))
-                .andExpect(status().isOk());
-
-        assertTrue(notificationRepository
-                .findAllByRecipientIdOrderByCreatedAtDesc(UUID.fromString(owner1.userId()))
-                .stream()
-                .anyMatch(n -> "OWNER_EXCEPTION_RECONCILE_FAILED".equals(n.getTargetType())));
-
-        // Gateway sync returns failed -> both Resident & Owner get failed alerts
-        when(easebuzzHttpClient.postForm(contains("/transaction/v2.1/retrieve"), anyMap()))
-                .thenReturn("{\"status\":true,\"msg\":[{\"txnid\":\"" + txn2Id + "\",\"status\":\"failed\",\"error_Message\":\"Issuer declined\"}]}");
-        mockMvc.perform(post("/payments/gateway/orders/" + order2Id + "/sync")
-                        .header("Authorization", "Bearer " + s2.accessToken()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status", is("FAILED")));
-
-        assertTrue(notificationRepository
-                .findAllByRecipientIdOrderByCreatedAtDesc(UUID.fromString(owner1.userId()))
-                .stream()
-                .anyMatch(n -> "OWNER_EXCEPTION_PAYMENT_FAILED".equals(n.getTargetType())));
-
-        // Restart catch-up hook runs cleanly without errors
-        automatedNotificationService.onApplicationReady();
-
-        // 3. Automated Owner Dashboard exposes complete financial, doc, upcoming due, and exception telemetry
-        MvcResult dashRes = mockMvc.perform(get("/owners/dashboard")
-                        .header("Authorization", "Bearer " + owner1.accessToken()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.paidResidentsCount", is(1)))
-                .andExpect(jsonPath("$.data.pendingResidentsCount", is(2)))
-                .andExpect(jsonPath("$.data.successfulPaymentsCount", is(1)))
-                .andExpect(jsonPath("$.data.failedPaymentsCount", is(1)))
-                .andExpect(jsonPath("$.data.generatedInvoiceDocumentsCount", is(1)))
-                .andExpect(jsonPath("$.data.generatedReceiptDocumentsCount", is(1)))
-                .andExpect(jsonPath("$.data.upcomingDueDates", hasSize(2)))
-                .andExpect(jsonPath("$.data.recentPayments", hasSize(1)))
-                .andExpect(jsonPath("$.data.recentDocuments", hasSize(2)))
-                .andExpect(jsonPath("$.data.gatewayExceptions", hasSize(1)))
-                .andExpect(jsonPath("$.data.exceptionsCount", is(1)))
-                .andReturn();
-        JsonNode dash = extractData(dashRes);
-        assertEquals(0, new BigDecimal("33000").compareTo(new BigDecimal(dash.path("expectedMonthlyRent").asText())));
-        assertEquals(0, new BigDecimal("11000").compareTo(new BigDecimal(dash.path("collectedThisMonth").asText())));
-        assertEquals(0, new BigDecimal("22000").compareTo(new BigDecimal(dash.path("pendingRentTotal").asText())));
-
-        // 4. Multi-owner isolation: Owner 2 sees zero data from Owner 1
-        MvcResult dash2Res = mockMvc.perform(get("/owners/dashboard")
-                        .header("Authorization", "Bearer " + owner2.accessToken()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.upcomingDueDates", hasSize(0)))
-                .andExpect(jsonPath("$.data.recentPayments", hasSize(0)))
-                .andExpect(jsonPath("$.data.recentDocuments", hasSize(0)))
-                .andExpect(jsonPath("$.data.gatewayExceptions", hasSize(0)))
-                .andReturn();
-        JsonNode dash2 = extractData(dash2Res);
-        assertEquals(0, BigDecimal.ZERO.compareTo(new BigDecimal(dash2.path("expectedMonthlyRent").asText())));
-        assertEquals(0, BigDecimal.ZERO.compareTo(new BigDecimal(dash2.path("collectedThisMonth").asText())));
-
-        assertFalse(notificationRepository
-                .findAllByRecipientIdOrderByCreatedAtDesc(UUID.fromString(owner2.userId()))
-                .stream()
-                .anyMatch(n -> "OWNER_EXCEPTION_PAYMENT_FAILED".equals(n.getTargetType())));
     }
 
     @Test

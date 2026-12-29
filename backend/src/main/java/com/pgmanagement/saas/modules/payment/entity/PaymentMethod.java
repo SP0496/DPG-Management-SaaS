@@ -15,5 +15,11 @@ public enum PaymentMethod {
     CASH,
     UPI_MANUAL,
     BANK_TRANSFER,
-    CHEQUE
+    CHEQUE;
+
+    public void requireDirectMethod() {
+        if (this == UPI_GATEWAY || this == DEBIT_CARD || this == CREDIT_CARD || this == NET_BANKING) {
+            throw new com.pgmanagement.saas.shared.exception.BadRequestException("Unsupported payment method");
+        }
+    }
 }

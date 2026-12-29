@@ -33,7 +33,7 @@ public class InMemoryOtpStorage implements OtpStorage {
         if (cooldown == null) {
             return false;
         }
-        if (Instant.now().isAfter(cooldown.expiresAt())) {
+        if (!Instant.now().isBefore(cooldown.expiresAt())) {
             cooldowns.remove(e164Phone);
             return false;
         }

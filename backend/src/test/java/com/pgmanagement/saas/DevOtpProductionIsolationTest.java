@@ -21,24 +21,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:prod_isolation_test_db;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+@SpringBootTest(classes = Application.class, properties = {
+        "spring.datasource.url=jdbc:h2:mem:prod_isolation_test_db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
-        "spring.flyway.enabled=false",
-        "spring.data.redis.host=localhost",
-        "spring.data.redis.port=16379",
-        "spring.data.redis.password=",
-        "app.jwt.secret=cHJvZC1pc29sYXRpb24tdGVzdC1vbmx5LWp3dC1zZWNyZXQtdmFsdWUtMTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
+        "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration",
+        "app.billing.automation.enabled=false",
+        "app.security.jwt.secret=cHJvZC1pc29sYXRpb24tdGVzdC1vbmx5LWp3dC1zZWNyZXQtdmFsdWUtMTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
         "app.sms.provider=mock",
+        "app.whatsapp.provider=mock",
         "app.sms.api-key=test-only-dummy-key",
         "app.sms.otp-hmac-secret=test-only-dedicated-otp-hmac-secret-minimum-32-bytes!!",
         "app.sms.allow-in-memory-fallback=true",
         "app.sms.dev-otp-retrieval.enabled=true",
         "app.firebase.enabled=false",
-        "app.cors.allowed-origins=http://localhost:3000"
+        "app.security.cors.allowed-origins=http://localhost:3000"
 })
 @ActiveProfiles("prod")
 @AutoConfigureMockMvc
@@ -62,6 +60,12 @@ class DevOtpProductionIsolationTest {
     @Test
     void productionProfileCannotLoadOrAccessDevOtpControllerEvenWhenFlagIsEnabled() throws Exception {
         assertThat(applicationContext.getBeansOfType(DevOtpController.class)).isEmpty();
+        assertThat(applicationContext.getBeansOfType(MockSmsProvider.class)).isEmpty();
+        assertThat(applicationContext.getBeansOfType(com.pgmanagement.saas.modules.resident.whatsapp.MockWhatsAppProvider.class)).isEmpty();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/auth/otp/request")
+                        .contentType("application/json")
+                        .content("{\"phone\":\"+919900110099\"}"))
+                .andExpect(status().isServiceUnavailable());
 
         mockMvc.perform(get("/dev/auth/otp")
                         .with(req -> {

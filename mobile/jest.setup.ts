@@ -1,3 +1,10 @@
+jest.mock('react-native-reanimated', () => ({
+  ...require('react-native-reanimated/mock'),
+  useReducedMotion: () => true,
+  ReduceMotion: { Never: 'never', Always: 'always', System: 'system' },
+}));
+
+jest.mock('expo-font', () => ({ useFonts: () => [true, null], isLoaded: () => true, loadAsync: jest.fn() }));
 
 const appStateListeners = new Set<(state: string) => void>();
 
@@ -25,7 +32,11 @@ const mockAppState = {
   },
 };
 
-jest.mock('react-native/Libraries/AppState/AppState', () => mockAppState);
+jest.mock('react-native/Libraries/AppState/AppState', () => ({
+  __esModule: true,
+  default: mockAppState,
+  ...mockAppState,
+}));
 
 
 const secureMemoryStore: Record<string, string> = {};
@@ -159,29 +170,7 @@ jest.mock('expo-local-authentication', () => ({
   },
 }));
 
-jest.mock('react-native-webview', () => {
-  const React = require('react');
-  const { View, Text } = require('react-native');
 
-  return {
-    __esModule: true,
-
-    WebView: React.forwardRef(
-      (
-        props: {
-          source?: { uri?: string };
-          testID?: string;
-        },
-        _ref: unknown
-      ) =>
-        React.createElement(
-          View,
-          { testID: props.testID ?? 'mock-webview' },
-          React.createElement(Text, null, props.source?.uri ?? 'webview')
-        )
-    ),
-  };
-});
 
 jest.mock('expo-crypto', () => ({
   CryptoDigestAlgorithm: {
@@ -205,7 +194,7 @@ jest.mock('expo-crypto', () => ({
   getRandomBytesAsync: jest.fn(async (len: number) => new Uint8Array(len)),
 }));
 
-jest.mock('expo-file-system', () => {
+const mockFileSystemFactory = () => {
   const createdDirs = new Set<string>();
   const writtenFiles: Record<string, string> = {};
 
@@ -271,7 +260,10 @@ jest.mock('expo-file-system', () => {
       }),
     },
   };
-});
+};
+
+jest.mock('expo-file-system', () => mockFileSystemFactory());
+jest.mock('expo-file-system/legacy', () => mockFileSystemFactory());
 
 jest.mock('expo-sharing', () => ({
   isAvailableAsync: jest.fn(async () => true),

@@ -1,7 +1,8 @@
+import { configure } from '@testing-library/react-native';
 import React from 'react';
-import { Platform } from 'react-native';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
-import * as FileSystem from 'expo-file-system';
+import { Dimensions, Platform, StyleSheet } from 'react-native';
+import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Print from 'expo-print';
 import * as SecureStore from 'expo-secure-store';
@@ -61,6 +62,10 @@ async function seedOwnerSession() {
   );
 }
 
+// Full Expo navigation trees mount asynchronously on a cold Jest worker.
+configure({ asyncUtilTimeout: 5000 });
+jest.setTimeout(30000);
+
 describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Preferences', () => {
   const originalOs = Platform.OS;
 
@@ -71,6 +76,8 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
     await SecureStore.setItemAsync('pg_app_security_config_v1', JSON.stringify({ hasConfiguredLocalSecurity: true }));
     await seedOwnerSession();
   });
+
+  afterEach(() => jest.restoreAllMocks());
 
   afterAll(() => {
     Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true });
@@ -197,8 +204,6 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
           id: 'op-1',
           userId: 'owner-1',
           businessName: 'Griha Hospitality',
-          gatewayProvider: 'EASEBUZZ',
-          gatewayKycStatus: 'APPROVED',
         });
       }
       if (url.endsWith('/notifications')) {
@@ -207,7 +212,7 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
             id: 'notif-1',
             recipientId: 'owner-1',
             ownerId: 'owner-1',
-            title: 'Easebuzz Payment Failed',
+            title: 'Historical payment failed',
             body: 'Payment attempt for Kabir Mehta failed.',
             type: 'PAYMENT',
             targetType: 'OWNER_EXCEPTION_PAYMENT_FAILED',
@@ -322,9 +327,9 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
     expect(screen.getByTestId('owner-expected-rent').props.children).toBe('₹1,60,000');
     expect(screen.getByText('₹1,12,000')).toBeTruthy();
     expect(screen.getByText('₹48,000')).toBeTruthy();
-    expect(screen.getByText(/11 \/ 5 residents/)).toBeTruthy();
-    expect(screen.getByText('11 OK')).toBeTruthy();
-    expect(screen.getByText('11/11')).toBeTruthy();
+    expect(screen.getByText(/11 \/ 5 tenants/)).toBeTruthy();
+    expect(screen.getByText(/11 verified/)).toBeTruthy();
+    expect(screen.getByText(/Invoice \/ Receipt PDFs · 11\/11/)).toBeTruthy();
 
     // 2. Automated Billing Run Status
     expect(screen.getByTestId('automated-billing-status-card')).toBeTruthy();
@@ -381,6 +386,7 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
 
     // 6. OwnerProfileScreen: Automated Notification Preferences switch persists via PUT /notifications/preferences
     fireEvent.press(screen.getByTestId('owner-tab-account'));
+    fireEvent.press(await screen.findByText('Account Settings'));
     const excSwitch = await screen.findByTestId('pref-owner-exceptions-switch');
     fireEvent(excSwitch, 'valueChange', false);
     await waitFor(() => {
@@ -388,7 +394,12 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
     });
   }, 20000);
 
-  it('handles backward-compatible minimal dashboard response with clean empty states and automated billing failure banner', async () => {
+  it.each([
+    {width:432, height:960, scale:2.5, fontScale:1},
+    {width:320, height:640, scale:2, fontScale:1},
+    {width:320, height:640, scale:2, fontScale:1.5},
+  ])('keeps dashboard rows separate, empty states and billing failure at $width dp / $fontScale scale', async size => {
+    jest.spyOn(Dimensions, 'get').mockReturnValue(size);
     const fetchMock = jest.fn((url: string) => {
       if (url.endsWith('/auth/me')) {
         return jsonResponse({
@@ -433,7 +444,7 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
       if (url.endsWith('/owners/me')) {
         return jsonResponse({ id: 'op-1', userId: 'owner-1', businessName: 'Minimal PG' });
       }
-      if (url.endsWith('/notifications') || url.endsWith('/payments/documents') || url.endsWith('/payments/gateway/orders') || url.endsWith('/payments/submissions')) {
+      if (url.endsWith('/notifications') || url.endsWith('/payments/documents') || url.endsWith('/payments/submissions')) {
         return jsonResponse([]);
       }
       if (url.endsWith('/notifications/unread-count')) {
@@ -445,7 +456,23 @@ describe('Stage 6 Owner Dashboard Telemetry, Billing Status, Documents & Prefere
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const screen = render(<App />);
 
-    expect(await screen.findByText('Minimal PG')).toBeTruthy();
+    await screen.findByText('Minimal PG');
+    const counts = screen.getByTestId('dashboard-counts');
+    const rent = screen.getByTestId('dashboard-rent');
+    const shortcuts = screen.getByTestId('dashboard-shortcuts');
+    for (const row of [counts, rent, shortcuts]) {
+      const style = StyleSheet.flatten(row.props.style);
+      expect(style.flexWrap).not.toBe('wrap');
+      expect(style.height).toBeUndefined();
+      expect(style.flexDirection ?? 'column').toBe(row === shortcuts || size.fontScale === 1 ? 'row' : 'column');
+    }
+    expect(within(counts).getByText('Occupied Beds')).toBeTruthy();
+    expect(within(counts).getByText('Active Tenants')).toBeTruthy();
+    expect(within(rent).getByText('Outstanding Rent')).toBeTruthy();
+    expect(within(shortcuts).getAllByRole('button')).toHaveLength(3);
+    for (const label of ['Add Tenant', 'Add Room', 'Assign Bed']) {
+      expect(within(shortcuts).getByText(label).props.numberOfLines).toBeUndefined();
+    }
     expect(screen.getByTestId('automated-billing-failure-msg')).toBeTruthy();
     expect(screen.getByText(/Database connection transient error/)).toBeTruthy();
     expect(screen.getByText('No Exceptions Requiring Attention')).toBeTruthy();

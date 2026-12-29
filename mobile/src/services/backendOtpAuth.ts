@@ -20,6 +20,10 @@ export function mapBackendOtpError(error: unknown): string {
   const errObj = error as { status?: number; message?: string } | null;
   const message = errObj?.message ?? '';
 
+  if (errObj?.status === 404) return 'The verification service was not found (HTTP 404). Check the API address.';
+  if (errObj?.status === 429 && !message.includes('wait')) {
+    return 'Too many verification requests. Please wait before trying again.';
+  }
   if (/invitation/i.test(message)) return message;
 
   if (message.includes('wait') || message.includes('cooldown') || message.includes('seconds')) {

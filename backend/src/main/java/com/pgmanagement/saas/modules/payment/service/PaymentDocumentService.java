@@ -135,7 +135,7 @@ public class PaymentDocumentService {
         }
     }
 
-    @Scheduled(cron = "${app.billing.automation.reconcile-cron:0 */15 * * * *}", zone = "Asia/Kolkata")
+    @Scheduled(cron = "${app.billing.automation.document-retry-cron:0 */15 * * * *}", zone = "Asia/Kolkata")
     public void scheduledRetryMissingDocuments() {
         if (!automationProperties.isEnabled() || !automationProperties.isSchedulerEnabled()) {
             return;
@@ -375,7 +375,7 @@ public class PaymentDocumentService {
 
         long remainingPaise = Math.max(0L, resolveTotalPaise(invoice) - resolvePaidPaise(invoice));
         String verificationSource = order != null
-                ? ("EASEBUZZ_GATEWAY_VERIFIED (" + order.getMerchantTxnId() + ")")
+                ? (order.getProvider() + "_VERIFIED (" + order.getMerchantTxnId() + ")")
                 : (conf != null ? conf.getVerificationSource() : "OWNER_VERIFIED");
         String ownerGstin = resolveApplicableGstin(property, ownerProfile);
 

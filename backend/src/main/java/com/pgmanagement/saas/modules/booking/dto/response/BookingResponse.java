@@ -23,6 +23,7 @@ public class BookingResponse {
     private UUID residentId;
     private LocalDate checkInDate;
     private LocalDate expectedCheckOutDate;
+    private boolean noticeApproved;
     private LocalDate actualCheckOutDate;
     private BigDecimal agreedMonthlyRent;
     private BigDecimal securityDepositAmount;
@@ -42,6 +43,7 @@ public class BookingResponse {
                 .residentId(booking.getResidentId())
                 .checkInDate(booking.getCheckInDate())
                 .expectedCheckOutDate(booking.getExpectedCheckOutDate())
+                .noticeApproved(booking.isNoticeApproved())
                 .actualCheckOutDate(booking.getActualCheckOutDate())
                 .agreedMonthlyRent(booking.getAgreedMonthlyRent())
                 .securityDepositAmount(booking.getSecurityDepositAmount())

@@ -1,5 +1,14 @@
+import { Ionicons } from '@expo/vector-icons';
+import { OwnerDetail, DetailRow, useSubmission } from './OwnerDetail';
+import { formatINR } from '../../utils/displayFormatters';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { OwnerTabParamList } from '../../navigation/OwnerNavigator';
+import Constants from 'expo-constants';
+import { LogoutPrompt } from './confirmLogout';
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { PALETTE } from '../../theme/colors';
 import { AppButton } from '../../components/AppButton';
 import { AppCard } from '../../components/AppCard';
 import { AppInput } from '../../components/AppInput';
@@ -13,10 +22,24 @@ import { usePortalData } from '../../context/PortalDataContext';
 import { SPACING, TYPOGRAPHY } from '../../theme/tokens';
 
 export const OwnerProfileScreen: React.FC = () => {
-  const { user, signOut } = useAuth();
+  const requestLogout = React.useContext(LogoutPrompt);
+  const { user, updateAccountFullName } = useAuth();
+  const navigation = useNavigation<BottomTabNavigationProp<OwnerTabParamList,'OwnerProfile'>>();
+  const route = useRoute<RouteProp<OwnerTabParamList,'OwnerProfile'>>();
+  const [name,setName] = useState(user?.fullName ?? '');
+  useEffect(()=>{
+    if(route.params?.action==='settings'){
+      setSettings(true);
+      navigation.setParams({action:undefined});
+    }
+  },[route.params?.action,navigation]);
+  const [repeatDays, setRepeatDays] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
+  const [photoFailed, setPhotoFailed] = useState(false);
+  useEffect(() => { setPhotoFailed(false); }, [user?.profilePhotoUrl]);
   const {
     ownerProfile,
-    ownerGatewayStatus,
+    ownerProperties, dashboardStats, selectedProperty,
     notificationPreferences,
     refreshing,
     mutating,
@@ -24,32 +47,12 @@ export const OwnerProfileScreen: React.FC = () => {
     clearError,
     refreshAll,
     updateOwnerBusinessProfile,
-    updateOwnerGatewayConfig,
     updateNotificationPreferences,
   } = usePortalData();
 
   const [businessName, setBusinessName] = useState(ownerProfile?.businessName ?? '');
   const [panNumber, setPanNumber] = useState(ownerProfile?.panNumber ?? '');
   const [gstNumber, setGstNumber] = useState(ownerProfile?.gstNumber ?? '');
-  const [settlementAccountMasked, setSettlementAccountMasked] = useState(
-    ownerProfile?.settlementAccountMasked ?? ''
-  );
-  const [upiId, setUpiId] = useState(ownerProfile?.upiId ?? '');
-  const [upiPayeeName, setUpiPayeeName] = useState(ownerProfile?.upiPayeeName ?? '');
-  const [bankAccountHolder, setBankAccountHolder] = useState(
-    ownerProfile?.bankAccountHolder ?? ''
-  );
-  const [bankName, setBankName] = useState(ownerProfile?.bankName ?? '');
-  const [bankAccountNumber, setBankAccountNumber] = useState(
-    ownerProfile?.bankAccountNumber ?? ''
-  );
-  const [bankIfscCode, setBankIfscCode] = useState(ownerProfile?.bankIfscCode ?? '');
-  const [gatewaySplitLabel, setGatewaySplitLabel] = useState(
-    ownerGatewayStatus?.gatewaySplitLabel ?? ownerProfile?.gatewaySplitLabel ?? ''
-  );
-  const [gatewaySubMerchantId, setGatewaySubMerchantId] = useState(
-    ownerGatewayStatus?.gatewaySubMerchantId ?? ownerProfile?.gatewaySubMerchantId ?? ''
-  );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -57,73 +60,162 @@ export const OwnerProfileScreen: React.FC = () => {
       setBusinessName(ownerProfile.businessName ?? '');
       setPanNumber(ownerProfile.panNumber ?? '');
       setGstNumber(ownerProfile.gstNumber ?? '');
-      setSettlementAccountMasked(ownerProfile.settlementAccountMasked ?? '');
-      setUpiId(ownerProfile.upiId ?? '');
-      setUpiPayeeName(ownerProfile.upiPayeeName ?? '');
-      setBankAccountHolder(ownerProfile.bankAccountHolder ?? '');
-      setBankName(ownerProfile.bankName ?? '');
-      setBankAccountNumber(ownerProfile.bankAccountNumber ?? '');
-      setBankIfscCode(ownerProfile.bankIfscCode ?? '');
-      setGatewaySplitLabel(ownerProfile.gatewaySplitLabel ?? '');
-      setGatewaySubMerchantId(ownerProfile.gatewaySubMerchantId ?? '');
     }
   }, [ownerProfile]);
 
-  useEffect(() => {
-    if (ownerGatewayStatus) {
-      if (ownerGatewayStatus.gatewaySplitLabel !== undefined) {
-        setGatewaySplitLabel(ownerGatewayStatus.gatewaySplitLabel ?? '');
-      }
-      if (ownerGatewayStatus.gatewaySubMerchantId !== undefined) {
-        setGatewaySubMerchantId(ownerGatewayStatus.gatewaySubMerchantId ?? '');
-      }
-    }
-  }, [ownerGatewayStatus]);
-
+  const {busy,submit} = useSubmission(setSavedNotice);
   const handleSave = async () => {
+    setSavedNotice(null);
+    if (!name.trim()) { setSavedNotice('Enter your full name.'); return; }
     if (!businessName.trim()) {
       setSavedNotice('PG Business Name is required.');
       return;
     }
-    await updateOwnerBusinessProfile({
+    if(name.trim()!==user?.fullName) await updateAccountFullName(name.trim());
+    if (businessName.trim() !== ownerProfile?.businessName || panNumber.trim() !== (ownerProfile?.panNumber ?? '') || gstNumber.trim() !== (ownerProfile?.gstNumber ?? '')) await updateOwnerBusinessProfile({
       businessName: businessName.trim(),
       panNumber: panNumber.trim() || undefined,
       gstNumber: gstNumber.trim() || undefined,
-      settlementAccountMasked: settlementAccountMasked.trim() || undefined,
-      upiId: upiId.trim() || undefined,
-      upiPayeeName: upiPayeeName.trim() || undefined,
-      bankAccountHolder: bankAccountHolder.trim() || undefined,
-      bankName: bankName.trim() || undefined,
-      bankAccountNumber: bankAccountNumber.trim() || undefined,
-      bankIfscCode: bankIfscCode.trim().toUpperCase() || undefined,
     });
-    setSavedNotice('Owner business, UPI, and bank transfer details saved to PostgreSQL.');
+    setSavedNotice('Account settings saved.');
   };
 
   return (
     <AppScreen refreshing={refreshing} onRefresh={refreshAll}>
-      <SectionHeader title="Owner Account & Payment Setup" />
       {error ? <ErrorBanner message={error} onDismiss={clearError} /> : null}
-      {savedNotice ? (
+      {!settings && savedNotice ? (
         <AppCard highlighted>
-          <Text style={TYPOGRAPHY.bodyMedium}>{savedNotice}</Text>
+          <Text style={[TYPOGRAPHY.bodyMedium,{flexShrink:1}]}>{savedNotice}</Text>
         </AppCard>
       ) : null}
 
-      <AppCard highlighted style={styles.card}>
-        <View style={styles.rowBetween}>
-          <View style={{ flex: 1 }}>
-            <Text style={TYPOGRAPHY.h2}>{user?.fullName || 'PG Owner'}</Text>
-            <Text style={TYPOGRAPHY.caption}>{user?.phone || 'Phone verified'}</Text>
-            {user?.email ? <Text style={TYPOGRAPHY.caption}>{user.email}</Text> : null}
+      {!settings ? <>
+        <AppCard style={{ alignItems: 'center', gap: 8 }}>
+          <View style={styles.avatar}>
+            {user?.profilePhotoUrl && !photoFailed ? (
+              <Image source={{ uri: user.profilePhotoUrl }} style={styles.avatarPhoto} onError={() => setPhotoFailed(true)} />
+            ) : (
+              <Text style={[TYPOGRAPHY.h1, { color: PALETTE.brandDark }]}>{user?.fullName?.trim().split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase() || '?'}</Text>
+            )}
           </View>
-          <StatusBadge label="OWNER" tone="accent" />
-        </View>
-        <Text style={TYPOGRAPHY.caption}>
-          KYC {ownerProfile?.kycVerified ? 'verified' : 'pending'} · Direct UPI and bank collection
-        </Text>
+          <Text style={TYPOGRAPHY.h1}>{user?.fullName}</Text>
+          <View style={{ alignSelf: 'center' }}>
+            <StatusBadge label="Owner" tone="brand" />
+          </View>
+          <Text style={TYPOGRAPHY.body}>{user?.phone}</Text>
+          {!!user?.email && <Text style={TYPOGRAPHY.body}>{user.email}</Text>}
+          <View style={{ flexDirection:'row', flexWrap:'wrap', justifyContent:'space-around', width:'100%', borderTopColor:'#E5E7EB',borderTopWidth:1, paddingTop:16, marginTop:8,gap:12 }}>
+            <View><Text style={TYPOGRAPHY.caption}>Properties</Text><Text style={TYPOGRAPHY.h3}>{ownerProperties.length} Managed</Text></View>
+            <View><Text style={TYPOGRAPHY.caption}>Active Tenants</Text><Text style={TYPOGRAPHY.h3}>{dashboardStats?.activeBookings ?? '—'}</Text><Text style={TYPOGRAPHY.caption}>{selectedProperty?.name}</Text></View>
+          </View>
+        </AppCard>
+        <SectionHeader title="Management" />
+        <AppCard style={styles.card}>
+          {([
+            ['settings-outline','Account Settings','Profile, alerts & billing preferences',()=>setSettings(true)],
+            ['business-outline','Properties',ownerProperties.length+' active PG & hostel properties',()=>navigation.navigate('Properties')],
+            ['bar-chart-outline','Reports & Analytics','Occupancy & monthly rent trends',()=>navigation.navigate('Reports')],
+          ] as const).map(([icon,title,caption,press],index)=>
+            <Pressable key={title} accessibilityRole="button" onPress={press} style={[styles.rowBetween,{paddingVertical:12,gap:12,borderTopWidth:index?1:0,borderColor:'#E5E7EB'}]}>
+              <View style={{padding:10,backgroundColor:'#F5F4FF',borderRadius:12}}><Ionicons name={icon} color="#635BFF" size={20}/></View>
+              <View style={{flex:1,gap:4}}><Text style={TYPOGRAPHY.h3}>{title}</Text><Text style={TYPOGRAPHY.caption}>{caption}</Text></View>
+              <Ionicons name="chevron-forward" color="#6B7280" size={18}/>
+            </Pressable>)}
+        </AppCard>
+        <SectionHeader title="App Status" />
+        <AppCard><Text style={TYPOGRAPHY.h3}>GrihaSutra Kendra</Text>
+          <Text style={TYPOGRAPHY.caption}>Version {Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '—'}</Text>
+        </AppCard>
+        <Pressable accessibilityRole="button" onPress={requestLogout}
+          style={{flexDirection:'row',gap:8,justifyContent:'center',alignItems:'center',minHeight:48,borderRadius:12,borderColor:'#FECACA',borderWidth:1,backgroundColor:'#FFFFFF'}}>
+          <Ionicons name="log-out-outline" color="#DC2626" size={20}/><Text style={[TYPOGRAPHY.h3,{color:'#DC2626'}]}>Log Out</Text>
+        </Pressable>
+      </> : <OwnerDetail title="Account Settings" footer={<>
+      <AppButton label="Save Changes" onPress={()=>submit(handleSave)} loading={busy||mutating} />
+          </>} close={()=>{if(!busy){setSettings(false);setSavedNotice(null);setRepeatDays(null);}}}>
+      {error && <ErrorBanner message={error} onDismiss={clearError}/>}
+      <AppCard style={styles.card}>
+        <Text style={TYPOGRAPHY.h2}>Profile Information</Text>
+        <AppInput label="Full Name" value={name} onChangeText={setName} maxLength={120}/>
+        <DetailRow label="Mobile Number" value={user?.phone} />
+        <DetailRow label="Email Address" value={user?.email} />
       </AppCard>
 
+      <AppCard style={styles.card}>
+        <Text style={TYPOGRAPHY.h2}>Notification Alerts</Text>
+        <Text style={TYPOGRAPHY.caption}>Alert switches save immediately.</Text>
+        <View style={styles.rowBetween}>
+          <Text style={[TYPOGRAPHY.bodyMedium,{flexShrink:1}]}>Rent Payment Alerts</Text>
+          <Switch
+            value={notificationPreferences?.paymentAlertsEnabled ?? true}
+            onValueChange={val => submit(async()=>{
+              await updateNotificationPreferences({ paymentAlertsEnabled: val });
+              setSavedNotice('Payment alert preference updated.');
+            })}
+            disabled={mutating||busy}
+            testID="pref-payment-alerts-switch"
+          />
+        </View>
+        <View style={styles.rowBetween}>
+          <Text style={[TYPOGRAPHY.bodyMedium,{flexShrink:1}]}>Overdue Rent Reminders</Text>
+          <Switch
+            value={notificationPreferences?.overdueRemindersEnabled ?? true}
+            onValueChange={val => submit(async()=>{
+              await updateNotificationPreferences({ overdueRemindersEnabled: val });
+              setSavedNotice('Overdue reminder preference updated.');
+            })}
+            disabled={mutating||busy}
+            testID="pref-overdue-reminders-switch"
+          />
+        </View>
+        <View style={styles.rowBetween}>
+          <Text style={[TYPOGRAPHY.bodyMedium,{flexShrink:1}]}>Due Date Reminders (Tenants)</Text>
+          <Switch
+            value={notificationPreferences?.dueRemindersEnabled ?? true}
+            onValueChange={val => submit(async()=>{
+              await updateNotificationPreferences({ dueRemindersEnabled: val });
+              setSavedNotice('Due date reminder preference updated.');
+            })}
+            disabled={mutating||busy}
+            testID="pref-due-reminders-switch"
+          />
+        </View>
+        <View style={styles.rowBetween}>
+          <Text style={[TYPOGRAPHY.bodyMedium,{flexShrink:1}]}>Collection Exceptions</Text>
+          <Switch
+            value={notificationPreferences?.ownerExceptionAlertsEnabled ?? true}
+            onValueChange={val => submit(async()=>{
+              await updateNotificationPreferences({ ownerExceptionAlertsEnabled: val });
+              setSavedNotice('Owner exception alert preference updated.');
+            })}
+            disabled={mutating||busy}
+            testID="pref-owner-exceptions-switch"
+          />
+        </View>
+        {notificationPreferences?.overdueRepeatDays != null && <>
+          <Text style={TYPOGRAPHY.bodyMedium}>Repeat overdue reminders every</Text>
+          <AppInput label="Days (1–30)" keyboardType="number-pad" maxLength={2}
+            value={repeatDays ?? String(notificationPreferences.overdueRepeatDays)} onChangeText={setRepeatDays} />
+          {repeatDays !== null && <AppButton label="Save reminder interval" loading={mutating || busy}
+            disabled={!/^(?:[1-9]|[12][0-9]|30)$/.test(repeatDays)}
+            onPress={() => submit(async () => {
+              await updateNotificationPreferences({overdueRepeatDays:Number(repeatDays)});
+              setRepeatDays(null);
+              setSavedNotice('Reminder interval saved.');
+            })} />}
+        </>}
+        <DetailRow label="Complaint Updates" value="Not configurable"/>
+        <DetailRow label="KYC Submissions" value="Not configurable"/>
+      </AppCard>
+
+      {selectedProperty && <AppCard style={styles.card}>
+        <Text style={TYPOGRAPHY.h2}>Billing Preferences</Text>
+        <Text style={TYPOGRAPHY.caption}>{selectedProperty.name}</Text>
+        <DetailRow label="Default Rent Due Day" value={String(selectedProperty.defaultBillingDay)}/>
+        <DetailRow label="Overdue Starts After" value={selectedProperty.gracePeriodDays+' days'}/>
+        <DetailRow label="Late Fee" value={formatINR(selectedProperty.lateFeeAmount)}/>
+        <AppButton variant="outline" label="Manage Property Billing" onPress={()=>{setSettings(false);navigation.navigate('Properties',{policyFor:selectedProperty.id});}}/>
+      </AppCard>}
       <AppCard style={styles.card}>
         <Text style={TYPOGRAPHY.h2}>PG Business Registration</Text>
         <AppInput
@@ -147,188 +239,17 @@ export const OwnerProfileScreen: React.FC = () => {
           autoCapitalize="characters"
           placeholder="29ABCDE1234F1Z5"
         />
-        <AppInput
-          label="Display Account Label"
-          value={settlementAccountMasked}
-          onChangeText={setSettlementAccountMasked}
-          placeholder="HDFC **** 4421"
-        />
       </AppCard>
-
-      <AppCard style={styles.card}>
-        <Text style={TYPOGRAPHY.h2}>Direct UPI Collection Details</Text>
-        <AppInput
-          label="Owner UPI ID (VPA)"
-          value={upiId}
-          onChangeText={setUpiId}
-          autoCapitalize="none"
-          placeholder="ownerpg@okhdfcbank"
-          testID="owner-upi-id-input"
-        />
-        <AppInput
-          label="UPI Payee Display Name"
-          value={upiPayeeName}
-          onChangeText={setUpiPayeeName}
-          placeholder="Sunrise Hospitality"
-          testID="owner-upi-payee-input"
-        />
-      </AppCard>
-
-      <AppCard style={styles.card}>
-        <Text style={TYPOGRAPHY.h2}>NEFT / IMPS Bank Transfer Account</Text>
-        <AppInput
-          label="Account Holder Name"
-          value={bankAccountHolder}
-          onChangeText={setBankAccountHolder}
-          placeholder="Sunrise Hospitality Pvt Ltd"
-          testID="owner-bank-holder-input"
-        />
-        <AppInput
-          label="Bank Name"
-          value={bankName}
-          onChangeText={setBankName}
-          placeholder="HDFC Bank"
-          testID="owner-bank-name-input"
-        />
-        <AppInput
-          label="Bank Account Number"
-          value={bankAccountNumber}
-          onChangeText={setBankAccountNumber}
-          keyboardType="number-pad"
-          placeholder="50200012345678"
-          testID="owner-bank-account-input"
-        />
-        <AppInput
-          label="IFSC Code"
-          value={bankIfscCode}
-          onChangeText={setBankIfscCode}
-          autoCapitalize="characters"
-          placeholder="HDFC0001234"
-          testID="owner-bank-ifsc-input"
-        />
-        <AppButton
-          label="Save Owner Profile & Bank Details"
-          onPress={handleSave}
-          loading={mutating}
-          testID="save-owner-profile-button"
-        />
-      </AppCard>
-
-      <AppCard style={styles.card}>
-        <View style={styles.rowBetween}>
-          <Text style={TYPOGRAPHY.h2}>Easebuzz & Slices Settlement</Text>
-          <StatusBadge
-            label={ownerGatewayStatus?.gatewayKycStatus ?? ownerProfile?.gatewayKycStatus ?? 'NOT_STARTED'}
-            tone="accent"
-          />
-        </View>
-        <Text style={TYPOGRAPHY.caption}>
-          Provider: {ownerGatewayStatus?.provider ?? 'EASEBUZZ'} ({ownerGatewayStatus?.environment ?? 'SANDBOX'}) • Slices:{' '}
-          {ownerGatewayStatus?.slicesMarketplaceEnabled ? 'Active' : 'Pending Merchant Activation'}
-        </Text>
-        <AppInput
-          label="Easebuzz Slices Split Label"
-          value={gatewaySplitLabel}
-          onChangeText={setGatewaySplitLabel}
-          placeholder="owner_sunrise_pg"
-          testID="owner-gateway-split-label-input"
-        />
-        <AppInput
-          label="Easebuzz Sub-Merchant ID (Optional)"
-          value={gatewaySubMerchantId}
-          onChangeText={setGatewaySubMerchantId}
-          placeholder="SUB_MERCHANT_001"
-          testID="owner-gateway-submerchant-input"
-        />
-        {ownerGatewayStatus?.prerequisites && ownerGatewayStatus.prerequisites.length > 0 ? (
-          <View style={{ gap: 2 }}>
-            <Text style={TYPOGRAPHY.bodyMedium}>Activation Prerequisites:</Text>
-            {ownerGatewayStatus.prerequisites.map((req, idx) => (
-              <Text key={idx} style={TYPOGRAPHY.caption}>
-                • {req}
-              </Text>
-            ))}
-          </View>
-        ) : null}
-        <AppButton
-          label="Save Easebuzz Split Config"
-          variant="secondary"
-          onPress={async () => {
-            await updateOwnerGatewayConfig({
-              gatewaySplitLabel: gatewaySplitLabel.trim() || undefined,
-              gatewaySubMerchantId: gatewaySubMerchantId.trim() || undefined,
-              gatewaySlicesEnabled: Boolean(gatewaySplitLabel.trim()),
-            });
-            setSavedNotice('Easebuzz Slices configuration saved.');
-          }}
-          loading={mutating}
-          testID="save-owner-gateway-config-button"
-        />
-      </AppCard>
-
-      <AppCard style={styles.card}>
-        <Text style={TYPOGRAPHY.h2}>Automated Notification Preferences</Text>
-        <Text style={TYPOGRAPHY.caption}>
-          Control exception alerts and automated resident rent notifications.
-        </Text>
-        <View style={styles.rowBetween}>
-          <Text style={TYPOGRAPHY.bodyMedium}>Gateway & Collection Exceptions</Text>
-          <Switch
-            value={notificationPreferences?.ownerExceptionAlertsEnabled ?? true}
-            onValueChange={async (val) => {
-              await updateNotificationPreferences({ ownerExceptionAlertsEnabled: val });
-              setSavedNotice('Owner exception alert preference updated.');
-            }}
-            disabled={mutating}
-            testID="pref-owner-exceptions-switch"
-          />
-        </View>
-        <View style={styles.rowBetween}>
-          <Text style={TYPOGRAPHY.bodyMedium}>Payment Status Alerts</Text>
-          <Switch
-            value={notificationPreferences?.paymentAlertsEnabled ?? true}
-            onValueChange={async (val) => {
-              await updateNotificationPreferences({ paymentAlertsEnabled: val });
-              setSavedNotice('Payment alert preference updated.');
-            }}
-            disabled={mutating}
-            testID="pref-payment-alerts-switch"
-          />
-        </View>
-        <View style={styles.rowBetween}>
-          <Text style={TYPOGRAPHY.bodyMedium}>Due Date Reminders (Residents)</Text>
-          <Switch
-            value={notificationPreferences?.dueRemindersEnabled ?? true}
-            onValueChange={async (val) => {
-              await updateNotificationPreferences({ dueRemindersEnabled: val });
-              setSavedNotice('Due date reminder preference updated.');
-            }}
-            disabled={mutating}
-            testID="pref-due-reminders-switch"
-          />
-        </View>
-        <View style={styles.rowBetween}>
-          <Text style={TYPOGRAPHY.bodyMedium}>Overdue Rent Reminders</Text>
-          <Switch
-            value={notificationPreferences?.overdueRemindersEnabled ?? true}
-            onValueChange={async (val) => {
-              await updateNotificationPreferences({ overdueRemindersEnabled: val });
-              setSavedNotice('Overdue reminder preference updated.');
-            }}
-            disabled={mutating}
-            testID="pref-overdue-reminders-switch"
-          />
-        </View>
-      </AppCard>
-
+      {savedNotice && <Text accessibilityRole="alert" style={TYPOGRAPHY.bodyMedium}>{savedNotice}</Text>}
       <SecuritySettingsSection />
-
-      <AppButton label="Sign Out" variant="secondary" onPress={signOut} />
+      </OwnerDetail>}
     </AppScreen>
   );
 };
 
 const styles = StyleSheet.create({
+  avatar: { width: 72, height: 72, backgroundColor: PALETTE.brandTint, borderRadius: 36, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatarPhoto: { width: '100%', height: '100%' },
   card: { gap: SPACING.sm },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowBetween: { minHeight:48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 });

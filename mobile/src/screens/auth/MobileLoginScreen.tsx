@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { verifyInvitation } from '../../api/authApi';
 import { AppInput } from '../../components/AppInput';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { useAuth } from '../../context/AuthContext';
@@ -15,6 +16,9 @@ export const MobileLoginScreen: React.FC<Props> = ({ navigation, route }) => {
   const registering = route.name === 'OwnerRegistration';
   const { requestOtp, isSubmitting, authError, clearAuthError } = useAuth();
   const linkedInvite = route.name === 'MobileLogin' ? route.params?.inviteCode : undefined;
+  const tenant = route.name === 'MobileLogin' && (route.params?.portal === 'RESIDENT' || Boolean(linkedInvite));
+  const [checking, setChecking] = useState(false);
+  const busy = isSubmitting || checking;
   const [phone, setPhone] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -48,19 +52,32 @@ export const MobileLoginScreen: React.FC<Props> = ({ navigation, route }) => {
       return;
     }
 
+    if (showInviteField) {
+      if (!inviteCode.trim()) return setLocalError('Enter your invitation code.');
+      setChecking(true);
+      try {
+        await verifyInvitation('+91' + phone, inviteCode.trim());
+      } catch (error) {
+        setLocalError(error instanceof Error ? error.message : 'Unable to verify your invitation. Try again.');
+        return;
+      } finally {
+        setChecking(false);
+      }
+    }
     const ok = await requestOtp({
       phone,
       fullName: fullName.trim() || undefined,
       inviteCode: !registering && showInviteField ? inviteCode.trim() || undefined : undefined,
       ...(registering ? { registrationEmail: email.trim() } : {}),
     });
-    if (ok) navigation.navigate('OtpVerification', { registering });
+    if (ok) navigation.navigate('OtpVerification', { registering, tenant });
   };
 
   return (
-    <PhoneAuthLayout title={registering ? 'Create your account' : 'Welcome back'}
-      subtitle={registering ? 'Register your GrihaSutra owner account' : linkedInvite ? 'Verify the mobile number your PG owner invited' : 'Log in to your account'}
-      onBack={registering ? () => { clearError(); navigation.goBack(); } : undefined} backDisabled={isSubmitting}>
+    <PhoneAuthLayout tenant={tenant} tenantMasthead={tenant && !showInviteField} title={registering ? 'Create Your Owner Account' : showInviteField ? 'Enter Invitation Code' : 'Welcome Back'}
+      subtitle={registering ? 'Get started with smarter PG management.' : showInviteField ? 'Paste the invite code sent by your PG owner and enter your invited mobile number.' : tenant ? 'Sign in with your registered mobile number to manage your stay.' : 'Sign in to manage your PG properties.'}
+      onBack={navigation.canGoBack() ? () => { clearError(); navigation.goBack(); } : undefined}
+      backDisabled={busy}>
       {localError || authError ? <ErrorBanner message={localError || authError || ''} onDismiss={clearError} /> : null}
       {registering ? (
         <>
@@ -73,33 +90,34 @@ export const MobileLoginScreen: React.FC<Props> = ({ navigation, route }) => {
             testID="registration-email-input" />
         </>
       ) : null}
-      <AppInput label="Phone number" hideLabel={!registering} prefixText="+91" placeholder="Mobile number"
+      <AppInput label="Mobile Number" prefixText="+91" placeholder="Mobile number"
         autoComplete="tel-national" keyboardType="number-pad" maxLength={10} value={phone}
         onChangeText={(value) => { setPhone(value.replace(/\D/g, '')); clearError(); }}
         testID="mobile-phone-input" />
+      {tenant && !showInviteField ? (
+        <Text style={styles.helper}>
+          We will send a 6-digit one-time password (OTP) to this number.
+        </Text>
+      ) : null}
       {!registering && showInviteField ? (
         <>
-          <AppInput label="Full name (optional)" iconName="person-outline" placeholder="Full name"
-            autoComplete="name" autoCapitalize="words" maxLength={120} value={fullName}
-            onChangeText={setFullName} testID="mobile-fullname-input" />
           <AppInput label="PG owner invitation code" iconName="ticket-outline"
             placeholder="Invitation code" autoCapitalize="none" autoCorrect={false}
             value={inviteCode} onChangeText={setInviteCode} testID="mobile-invite-code-input" />
         </>
       ) : null}
-      <AuthAction label={isSubmitting ? 'Sending OTP…' : 'Get OTP'} onPress={handleSendOtp}
-        loading={isSubmitting} disabled={phone.length !== 10} testID="send-otp-button" />
-      {!registering ? (
-        <>
-          <View style={styles.signup}>
-            <Text style={styles.prompt}>Don’t have an account?</Text>
-            <AuthLink label="Sign up" disabled={isSubmitting}
-              onPress={() => { clearError(); navigation.navigate('OwnerRegistration'); }} />
-          </View>
-          <AuthLink label={showInviteField ? 'Hide Resident Invite Code' : 'Have a Resident Invite Code?'}
-            disabled={isSubmitting} onPress={() => setShowInviteField(!showInviteField)} />
-        </>
-      ) : null}
+      <AuthAction label={busy ? 'Please wait…' : showInviteField ? 'Verify & Continue' : 'Continue with OTP'} onPress={handleSendOtp}
+        loading={busy} disabled={phone.length !== 10} testID="send-otp-button" />
+      {tenant ? (
+        <AuthLink label={showInviteField ? 'Back to Sign In' : 'Have an invitation link? Verify here'}
+          disabled={busy} onPress={() => { clearError(); setShowInviteField(!showInviteField); }} />
+      ) : (
+        <View style={styles.signup}>
+          <Text style={styles.prompt}>{registering ? 'Already have an account?' : 'Don’t have an account?'}</Text>
+          <AuthLink label={registering ? 'Login' : 'Sign Up'} disabled={busy}
+            onPress={() => { clearError(); registering ? navigation.goBack() : navigation.navigate('OwnerRegistration'); }} />
+        </View>
+      )}
     </PhoneAuthLayout>
   );
 };
@@ -107,4 +125,5 @@ export const MobileLoginScreen: React.FC<Props> = ({ navigation, route }) => {
 const styles = StyleSheet.create({
   signup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', marginTop: 8 },
   prompt: { fontSize: 14, color: PALETTE.muted },
+  helper: { fontSize: 12, lineHeight: 17, color: PALETTE.muted, fontFamily: 'Inter', marginTop: -8 },
 });

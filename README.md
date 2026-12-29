@@ -1,5 +1,7 @@
 # PG-Management-SaaS
 
+[Implementation status](docs/IMPLEMENTATION_STATUS.md) · [Current APIs, migrations and Windows setup](docs/GRIHASUTRA.md) · [Invitations](docs/INVITATIONS.md) · [Screen map](docs/UI_API_MAPPING.md)
+
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.3.5-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![React Native](https://img.shields.io/badge/React_Native-Expo_52-blue.svg)](https://reactnative.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue.svg)](https://www.postgresql.org/)

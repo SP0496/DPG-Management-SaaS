@@ -24,6 +24,7 @@ import {
   loadStoredAuthSession,
   saveStoredAuthSession,
 } from '../services/sessionStorage';
+import { unregisterFcmDeviceToken } from '../services/fcmNotifications';
 import { clearAllLocalSecurity } from '../services/appSecurityService';
 import { AuthSessionData, AuthUser } from '../types/domain';
 import { isValidIndianMobile, isValidOtp } from '../utils/validation';
@@ -387,6 +388,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const signOut = useCallback(async (): Promise<void> => {
     setIsSubmitting(true);
     try {
+      await unregisterFcmDeviceToken();
       await logoutBackendSession(refreshTokenRef.current);
       if (!isBackendOtpAuthEnabled()) {
         const { signOutFirebaseAuth } = getFirebasePhoneAuthModule();

@@ -6,6 +6,7 @@ import { RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { AppButton } from './AppButton';
 
 interface EmptyStateProps {
+  compact?: boolean;
   iconName: keyof typeof Ionicons.glyphMap;
   title: string;
   message: string;
@@ -14,6 +15,7 @@ interface EmptyStateProps {
 }
 
 export const EmptyState: React.FC<EmptyStateProps> = ({
+  compact,
   iconName,
   title,
   message,
@@ -21,8 +23,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   onActionPress,
 }) => {
   return (
-    <View style={styles.container}>
-      <View style={styles.iconCircle}>
+    <View style={[styles.container, compact && styles.compact]}>
+      <View style={[styles.iconCircle, compact && styles.compactIcon]}>
         <Ionicons name={iconName} size={28} color={COLORS.midnightNavy} />
       </View>
       <Text style={styles.title}>{title}</Text>
@@ -46,6 +48,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
   },
+  compact: { padding: SPACING.lg, gap: SPACING.xs },
+  compactIcon: { width: 44, height: 44, marginBottom: 0 },
   iconCircle: {
     width: 56,
     height: 56,

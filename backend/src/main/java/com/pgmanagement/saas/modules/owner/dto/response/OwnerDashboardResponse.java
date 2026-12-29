@@ -24,6 +24,7 @@ public class OwnerDashboardResponse {
     private double occupancyPercentage;
     private long totalResidents;
     private long activeBookings;
+    private long heldDepositsPaise;
     private long noticeGivenCount;
     private long pendingKycCount;
     private long openComplaintsCount;

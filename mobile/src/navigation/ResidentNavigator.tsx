@@ -1,31 +1,37 @@
-﻿// Mock ResidentNavigator for tests - use TabNavigator instead of DrawerNavigator
-// to avoid gesture handler issues in test environment
-
+import { useFonts } from 'expo-font';
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { ResidentTabNavigator } from './ResidentTabNavigator';
-import { COLORS } from '../theme/colors';
-import { GatewayPaymentOrder } from '../types/domain';
+import { ResidentTabNavigator, ResidentTabParamList } from './ResidentTabNavigator';
+import { PaymentHistoryScreen } from '../screens/resident/PaymentHistoryScreen';
+import { FoodMenuScreen } from '../screens/resident/FoodMenuScreen';
+import { AnnouncementsScreen } from '../screens/resident/AnnouncementsScreen';
+import { NotificationsScreen, SettingsScreen } from '../screens/resident/ResidentProfileScreen';
+import { StayScreen } from '../screens/resident/StayScreen';
+import { colors } from '../screens/resident/TenantUI';
 
 export type ResidentStackParamList = {
-  ResidentTabs: undefined;
-  GatewayCheckout: { invoiceId: string };
-  PaymentStatus: { orderId: string; initialOrder?: GatewayPaymentOrder | null };
+  ResidentTabs: { screen: keyof ResidentTabParamList } | undefined;
   PaymentHistory: undefined;
   Announcements: undefined;
   FoodMenu: undefined;
+  Notifications: undefined;
+  Settings: undefined;
+  Stay: { bookingId: string; view: 'Notice' | 'Deposit' | 'Settlement' | 'Agreement' | 'History' };
 };
-
 const Stack = createNativeStackNavigator<ResidentStackParamList>();
-
-export const ResidentNavigator: React.FC = () => {
+export function ResidentNavigator() {
+  useFonts({
+    TenantMono: require('@expo-google-fonts/source-code-pro/500Medium/SourceCodePro_500Medium.ttf'),
+  });
   return (
     <Stack.Navigator
       screenOptions={{
-        headerStyle: { backgroundColor: COLORS.midnightNavy },
-        headerTintColor: COLORS.iceBlue,
-        headerTitleStyle: { fontWeight: '700' },
-        contentStyle: { backgroundColor: COLORS.iceBlue },
+        headerStyle: { backgroundColor: '#fff' },
+        headerTintColor: colors.ink,
+        headerTitleAlign: 'center',
+        headerShadowVisible: false,
+        headerTitleStyle: { fontFamily: 'InterSemiBold', fontSize: 16 },
+        contentStyle: { backgroundColor: colors.surface },
       }}
     >
       <Stack.Screen
@@ -34,32 +40,32 @@ export const ResidentNavigator: React.FC = () => {
         options={{ headerShown: false }}
       />
       <Stack.Screen
-        name="GatewayCheckout"
-        component={() => React.createElement('View', { testID: 'gateway-checkout' }, 'Gateway Checkout')}
-        options={{ title: 'Pay Rent' }}
-      />
-      <Stack.Screen
-        name="PaymentStatus"
-        component={() => React.createElement('View', { testID: 'payment-status' }, 'Payment Status')}
-        options={{ title: 'Payment Status' }}
-      />
-      <Stack.Screen
         name="PaymentHistory"
-        component={() => React.createElement('View', { testID: 'payment-history' }, 'Payment History')}
-        options={{ title: 'Payment History' }}
+        component={PaymentHistoryScreen}
+        options={{ title: 'Monthly Payment History' }}
+      />
+      <Stack.Screen name="Announcements" component={AnnouncementsScreen} />
+      <Stack.Screen name="FoodMenu" component={FoodMenuScreen} options={{ title: 'Food Menu' }} />
+      <Stack.Screen name="Notifications" component={NotificationsScreen} />
+      <Stack.Screen
+        name="Settings"
+        component={SettingsScreen}
+        options={{ title: 'Account Settings' }}
       />
       <Stack.Screen
-        name="Announcements"
-        component={() => React.createElement('View', { testID: 'announcements' }, 'Announcements')}
-        options={{ title: 'Announcements' }}
-      />
-      <Stack.Screen
-        name="FoodMenu"
-        component={() => React.createElement('View', { testID: 'food-menu' }, 'Food Menu')}
-        options={{ title: 'Food Menu' }}
+        name="Stay"
+        component={StayScreen}
+        options={({ route }) => ({
+          title: {
+            Notice: 'Move-Out Status',
+            Deposit: 'Security Deposit',
+            Settlement: 'Deposit Settlement',
+            Agreement: 'Financial Terms',
+            History: 'Past Stay Summary',
+          }[route.params.view],
+        })}
       />
     </Stack.Navigator>
   );
-};
-
+}
 export default ResidentNavigator;

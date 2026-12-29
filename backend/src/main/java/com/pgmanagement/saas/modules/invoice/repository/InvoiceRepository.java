@@ -3,6 +3,8 @@ package com.pgmanagement.saas.modules.invoice.repository;
 import com.pgmanagement.saas.modules.invoice.entity.InvoiceStatus;
 import com.pgmanagement.saas.modules.invoice.entity.RentInvoice;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -16,7 +18,24 @@ import java.util.UUID;
 
 public interface InvoiceRepository extends JpaRepository<RentInvoice, UUID> {
 
+    @Query("""
+            select i from RentInvoice i
+            where ((:owner = true and i.ownerId = :userId) or (:owner = false and i.residentId = :userId))
+              and (cast(:propertyId as uuid) is null or i.propertyId = :propertyId)
+              and (:status is null or i.status = :status)
+              and (:term = '' or locate(:term, lower(i.invoiceNumber)) > 0 or locate(:term, lower(i.notes)) > 0)
+              and (:overdueOnly = false or i.status = OVERDUE or
+                  (i.status not in (PAID, CANCELLED) and exists (
+                      select 1 from Property p where p.id = i.propertyId
+                      and timestampadd(day, p.gracePeriodDays, i.dueDate) < :today)))
+            order by i.dueDate desc, i.id
+            """)
+    Page<RentInvoice> search(UUID userId, boolean owner, UUID propertyId, InvoiceStatus status,
+                             String term, boolean overdueOnly, LocalDate today, Pageable pageable);
+
     List<RentInvoice> findAllByOwnerIdOrderByDueDateDesc(UUID ownerId);
+
+    List<RentInvoice> findAllByOwnerIdAndPropertyIdOrderByDueDateDesc(UUID ownerId, UUID propertyId);
 
     List<RentInvoice> findAllByResidentIdOrderByDueDateDesc(UUID residentId);
 

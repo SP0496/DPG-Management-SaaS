@@ -1,332 +1,317 @@
-import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { AppButton } from '../../components/AppButton';
-import { AppCard } from '../../components/AppCard';
-import { AppScreen } from '../../components/AppScreen';
-import { EmptyState } from '../../components/EmptyState';
-import { ErrorBanner } from '../../components/ErrorBanner';
-import { LoadingView } from '../../components/LoadingView';
-import { SectionHeader } from '../../components/SectionHeader';
-import { StatusBadge } from '../../components/StatusBadge';
+import Bike from 'lucide-react-native/icons/bike';
+import Armchair from 'lucide-react-native/icons/armchair';
+import Droplets from 'lucide-react-native/icons/droplets';
+import WashingMachine from 'lucide-react-native/icons/washing-machine';
+import Bath from 'lucide-react-native/icons/bath';
+import Wind from 'lucide-react-native/icons/wind';
+import Wifi from 'lucide-react-native/icons/wifi';
+import Zap from 'lucide-react-native/icons/zap';
+import ShieldCheck from 'lucide-react-native/icons/shield-check';
+import ArrowUpDown from 'lucide-react-native/icons/arrow-up-down';
+import Dumbbell from 'lucide-react-native/icons/dumbbell';
+import Utensils from 'lucide-react-native/icons/utensils';
+import Flame from 'lucide-react-native/icons/flame';
+import Sparkles from 'lucide-react-native/icons/sparkles';
+import Snowflake from 'lucide-react-native/icons/snowflake';
+import Tv from 'lucide-react-native/icons/tv';
+import BookOpen from 'lucide-react-native/icons/book-open';
+import Phone from 'lucide-react-native/icons/phone';
+import MapPin from 'lucide-react-native/icons/map-pin';
+import BedDouble from 'lucide-react-native/icons/bed-double';
+import DoorOpen from 'lucide-react-native/icons/door-open';
+import React, { useState } from 'react';
+import { Linking, Pressable, View, Text } from 'react-native';
 import { usePortalData } from '../../context/PortalDataContext';
-import { COLORS } from '../../theme/colors';
-import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
-import { formatDateShort, formatINR, normalizePropertyAmenities } from '../../utils/displayFormatters';
+import { formatDateShort as date, normalizePropertyAmenities } from '../../utils/displayFormatters';
+import { colors, Page, t, money, Link, Pair, Badge, Button, Sheet, Item, useCompactLayout, useTenantNav } from './TenantUI';
 
-export const MyRoomScreen: React.FC = () => {
+function amenityIcon(label: string) {
+  if (/wi-?fi|internet|broadband/i.test(label)) return Wifi;
+  if (/power\s*backup|generator|inverter|electricity|ups/i.test(label)) return Zap;
+  if (/air condition|\bac\b/i.test(label)) return Wind;
+  if (/bath|washroom|toilet/i.test(label)) return Bath;
+  if (/laundry|washing/i.test(label)) return WashingMachine;
+  if (/water|ro\b|drinking|purifier/i.test(label)) return Droplets;
+  if (/furnish|wardrobe|bed|mattress|chair/i.test(label)) return Armchair;
+  if (/bike|parking|two.?wheeler|car/i.test(label)) return Bike;
+  if (/cctv|security|guard|biometric/i.test(label)) return ShieldCheck;
+  if (/lift|elevator/i.test(label)) return ArrowUpDown;
+  if (/gym|fitness/i.test(label)) return Dumbbell;
+  if (/food|meal|mess|kitchen|tiffin|dining/i.test(label)) return Utensils;
+  if (/geyser|hot\s*water|heater/i.test(label)) return Flame;
+  if (/housekeep|clean/i.test(label)) return Sparkles;
+  if (/fridge|refrigerator/i.test(label)) return Snowflake;
+  if (/\btv\b|television/i.test(label)) return Tv;
+  if (/study|desk|library/i.test(label)) return BookOpen;
+}
+
+export function MyRoomScreen() {
   const {
-    assignedRoom,
+    assignedRoom: room,
     rentRevisions,
-    loading,
-    refreshing,
-    mutating,
-    error,
-    clearError,
-    refreshAll,
     respondRentRevision,
+    mutating,
+    bookings,
   } = usePortalData();
-
-  const [feedback, setFeedback] = useState<string | null>(null);
-
-  const propertyAmenities = useMemo(
-    () => normalizePropertyAmenities(assignedRoom?.propertyAmenities),
-    [assignedRoom?.propertyAmenities]
-  );
-
-  const pendingRevisions = useMemo(
-    () => rentRevisions.filter((r) => r.status === 'PENDING_RESIDENT_ACCEPTANCE'),
-    [rentRevisions]
-  );
-
-  const pastRevisions = useMemo(
-    () => rentRevisions.filter((r) => r.status !== 'PENDING_RESIDENT_ACCEPTANCE'),
-    [rentRevisions]
-  );
-
-  const handleRevisionDecision = async (revisionId: string, accept: boolean) => {
-    const updated = await respondRentRevision(revisionId, {
-      accept,
-      remarks: accept ? 'Agreed by resident' : 'Declined by resident',
-    });
-    setFeedback(
-      updated.status === 'ACCEPTED'
-        ? `Rent revision accepted. New monthly rent ${formatINR(updated.proposedMonthlyRent)} takes effect from ${formatDateShort(updated.effectiveDate)}.`
-        : 'Rent revision rejected. Your existing fixed monthly rent remains unchanged.'
+  const compact = useCompactLayout();
+  const [amenities, setAmenities] = useState(false);
+  const nav = useTenantNav();
+  const pending = bookings.find((b) => b.status === 'PENDING');
+  if (!room)
+    return (
+      <Page>
+        <Text style={t.heading}>My Room</Text>
+        <View style={t.card}>
+          <Text style={t.title}>{pending ? 'Your bed is reserved' : 'No Room Assigned'}</Text>
+          {pending && (
+            <Item
+              onPress={() => nav.navigate('Stay', { bookingId: pending.id, view: 'Agreement' })}
+            >
+              Review Financial Terms
+            </Item>
+          )}
+        </View>
+        <PastStays />
+      </Page>
     );
-  };
-
-  if (loading && !assignedRoom) {
-    return <LoadingView message="Loading your assigned room and PG property..." />;
-  }
-
-  return (
-    <AppScreen refreshing={refreshing} onRefresh={refreshAll}>
-      <SectionHeader title="My Room & PG Property" />
-      {error ? <ErrorBanner message={error} onRetry={refreshAll} onDismiss={clearError} /> : null}
-      {feedback ? (
-        <AppCard highlighted>
-          <Text style={TYPOGRAPHY.bodyMedium}>{feedback}</Text>
-        </AppCard>
-      ) : null}
-
-      {!assignedRoom ? (
-        <EmptyState
-          iconName="bed-outline"
-          title="No Room Assigned"
-          message="Your PG owner has not allocated a room and bed to your profile yet. Ask your owner to generate an invitation or assign a bed."
-        />
+  const features = [
+    room.hasAttachedBathroom ? 'Attached Bath' : '',
+    room.hasBalcony ? 'Balcony' : '',
+  ].filter(Boolean);
+  const chips = normalizePropertyAmenities(room.propertyAmenities);
+  const property = (
+    <View style={t.list}>
+      <View style={[t.card, { flexDirection: 'row', alignItems: 'flex-start', gap: 12 }]}>
+        <View style={t.icon}>
+          <MapPin color={colors.primary} size={20} />
+        </View>
+        <View style={t.col}>
+          <Text style={t.title}>{room.propertyName}</Text>
+          <Text style={t.muted}>{room.propertyAddress}</Text>
+        </View>
+      </View>
+      <View style={t.row}>
+        <Text style={t.subheading}>Included Amenities</Text>
+        {!amenities && <Link onPress={() => setAmenities(true)}>View All</Link>}
+      </View>
+      {chips.length ? (
+        <View
+          testID="property-amenities-list"
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+        >
+          {chips.map((label) => {
+            const Icon = amenityIcon(label);
+            return (
+              <View
+                key={label}
+                style={[
+                  t.card,
+                  t.center,
+                  {
+                    flexBasis: compact || amenities ? '46%' : '30%',
+                    flexGrow: 1,
+                    padding: 12,
+                    borderRadius: 12,
+                    gap: 6,
+                  },
+                ]}
+              >
+                {Icon && <Icon color={colors.link} size={20} />}
+                <Text style={[t.value, { textAlign: 'center', fontSize: 12 }]}>{label}</Text>
+              </View>
+            );
+          })}
+        </View>
       ) : (
-        <>
-          <AppCard highlighted style={styles.card}>
-            <View style={styles.headerRow}>
-              <Text style={TYPOGRAPHY.h2}>{assignedRoom.propertyName}</Text>
-              <StatusBadge label={assignedRoom.bookingStatus} tone="accent" />
-            </View>
-            <Text style={TYPOGRAPHY.body}>{assignedRoom.propertyAddress}</Text>
-
-            <View style={styles.divider} />
-
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>PG Management</Text>
-              <Text style={TYPOGRAPHY.bodyMedium}>{assignedRoom.ownerBusinessName}</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>Owner Contact</Text>
-              <Text style={TYPOGRAPHY.bodyMedium}>{assignedRoom.ownerPhone || 'Not listed'}</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>Emergency Helpline</Text>
-              <Text style={TYPOGRAPHY.bodyMedium}>{assignedRoom.propertyEmergencyContact}</Text>
-            </View>
-
-            {Array.isArray(propertyAmenities) && propertyAmenities.length > 0 ? (
-              <View style={styles.amenitiesWrap} testID="property-amenities-list">
-                {propertyAmenities.map((amenity) => (
-                  <View key={amenity} style={styles.amenityChip}>
-                    <Text style={styles.amenityText}>{amenity}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-          </AppCard>
-
-          <AppCard style={styles.card}>
-            <SectionHeader title="Allocated Room & Bed" />
-            <View style={styles.statStrip}>
-              <View style={styles.statBox}>
-                <Text style={styles.statLabel}>ROOM</Text>
-                <Text style={styles.statVal}>Room {assignedRoom.roomNumber}</Text>
-              </View>
-              <View style={styles.statBox}>
-                <Text style={styles.statLabel}>BED</Text>
-                <Text style={styles.statVal}>Bed {assignedRoom.bedNumber}</Text>
-              </View>
-              <View style={styles.statBox}>
-                <Text style={styles.statLabel}>FLOOR</Text>
-                <Text style={styles.statVal}>Floor {assignedRoom.floorNumber}</Text>
-              </View>
-            </View>
-
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>Room Sharing Type</Text>
-              <Text style={TYPOGRAPHY.bodyMedium}>{assignedRoom.roomType.replace('_', ' ')}</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>Facilities</Text>
-              <Text style={TYPOGRAPHY.bodyMedium}>
-                {[
-                  assignedRoom.hasAttachedBathroom ? 'Attached Bath' : 'Shared Bath',
-                  assignedRoom.hasBalcony ? 'Balcony' : null,
-                ]
-                  .filter(Boolean)
-                  .join(' | ')}
-              </Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>Check-In Date</Text>
-              <Text style={TYPOGRAPHY.bodyMedium}>{formatDateShort(assignedRoom.checkInDate)}</Text>
-            </View>
-          </AppCard>
-
-          <AppCard style={styles.card}>
-            <SectionHeader title="Fixed Monthly Rent & Billing Terms" />
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>Fixed Agreed Monthly Rent</Text>
-              <Text style={styles.rentHighlight}>{formatINR(assignedRoom.agreedMonthlyRent)}</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>Security Deposit</Text>
-              <Text style={TYPOGRAPHY.bodyMedium}>{formatINR(assignedRoom.securityDepositAmount)}</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>Monthly Billing Day</Text>
-              <Text style={TYPOGRAPHY.bodyMedium}>Day {assignedRoom.defaultBillingDay} of each month</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>Next Due Date</Text>
-              <Text style={TYPOGRAPHY.bodyMedium}>
-                {assignedRoom.nextDueDate ? formatDateShort(assignedRoom.nextDueDate) : 'No open dues'}
-              </Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={TYPOGRAPHY.caption}>Grace Period & Late Fee</Text>
-              <Text style={TYPOGRAPHY.bodyMedium}>
-                {assignedRoom.gracePeriodDays} days / {formatINR(assignedRoom.lateFeeAmount)}
-              </Text>
-            </View>
-            <Text style={styles.agreementNote}>
-              Your fixed monthly rent was locked when your room was assigned. Room catalog price changes do not modify this agreement unless a Rent Revision Agreement is mutually accepted.
-            </Text>
-          </AppCard>
-
-          {pendingRevisions.length > 0 ? (
-            <>
-              <SectionHeader title="Pending Rent Revision Proposals" />
-              {pendingRevisions.map((rev) => (
-                <AppCard key={rev.id} highlighted style={styles.card}>
-                  <View style={styles.headerRow}>
-                    <Text style={TYPOGRAPHY.h3}>Rent Revision Proposal</Text>
-                    <StatusBadge label="ACTION REQUIRED" tone="accent" />
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Text style={TYPOGRAPHY.caption}>Current Fixed Rent</Text>
-                    <Text style={TYPOGRAPHY.bodyMedium}>{formatINR(rev.previousMonthlyRent)}</Text>
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Text style={TYPOGRAPHY.caption}>Proposed Monthly Rent</Text>
-                    <Text style={styles.rentHighlight}>{formatINR(rev.proposedMonthlyRent)}</Text>
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Text style={TYPOGRAPHY.caption}>Effective From</Text>
-                    <Text style={TYPOGRAPHY.bodyMedium}>{formatDateShort(rev.effectiveDate)}</Text>
-                  </View>
-                  <Text style={TYPOGRAPHY.body}>Reason: {rev.reason}</Text>
-                  <View style={styles.actionRow}>
-                    <AppButton
-                      label="Accept Revision"
-                      onPress={() => handleRevisionDecision(rev.id, true)}
-                      loading={mutating}
-                      testID={`accept-revision-${rev.id}`}
-                      style={styles.flexBtn}
-                    />
-                    <AppButton
-                      label="Reject Revision"
-                      variant="secondary"
-                      onPress={() => handleRevisionDecision(rev.id, false)}
-                      loading={mutating}
-                      testID={`reject-revision-${rev.id}`}
-                      style={styles.flexBtn}
-                    />
-                  </View>
-                </AppCard>
-              ))}
-            </>
-          ) : null}
-
-          {pastRevisions.length > 0 ? (
-            <>
-              <SectionHeader title="Rent Revision History" />
-              {pastRevisions.map((rev) => (
-                <AppCard key={rev.id} style={styles.card}>
-                  <View style={styles.headerRow}>
-                    <Text style={TYPOGRAPHY.h3}>
-                      {formatINR(rev.previousMonthlyRent)} to {formatINR(rev.proposedMonthlyRent)}
-                    </Text>
-                    <StatusBadge
-                      label={rev.status}
-                      tone={rev.status === 'ACCEPTED' ? 'navy' : 'accent'}
-                    />
-                  </View>
-                  <Text style={TYPOGRAPHY.caption}>
-                    Effective: {formatDateShort(rev.effectiveDate)} | {rev.reason}
-                  </Text>
-                </AppCard>
-              ))}
-            </>
-          ) : null}
-        </>
+        <Text style={t.muted}>No amenities listed.</Text>
       )}
-    </AppScreen>
+      <View style={t.card}>
+        <View style={t.row}>
+          <View style={t.col}>
+            <Text style={t.small}>Property Owner Contact</Text>
+            <Text selectable style={t.title}>
+              {room.ownerBusinessName}
+            </Text>
+            <Text selectable style={t.link}>
+              {room.ownerPhone}
+            </Text>
+          </View>
+          {room.ownerPhone ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Call property owner"
+              hitSlop={6}
+              onPress={() => void Linking.openURL(`tel:${room.ownerPhone}`).catch(() => {})}
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 24,
+                backgroundColor: colors.tint,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Phone color={colors.link} size={20} />
+            </Pressable>
+          ) : null}
+        </View>
+        {room.propertyEmergencyContact && (
+          <>
+            <View style={t.line} />
+            <Pair label="Emergency contact">{room.propertyEmergencyContact}</Pair>
+          </>
+        )}
+      </View>
+    </View>
   );
-};
-
-const styles = StyleSheet.create({
-  card: { gap: SPACING.sm },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: COLORS.navyBorder,
-    marginVertical: 4,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: SPACING.md,
-  },
-  rentHighlight: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.tangerineHover,
-  },
-  agreementNote: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: COLORS.midnightNavyMuted,
-    marginTop: 4,
-  },
-  amenitiesWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.xs,
-    marginTop: 4,
-  },
-  amenityChip: {
-    backgroundColor: COLORS.iceBlueShade,
-    borderWidth: 1,
-    borderColor: COLORS.navyBorder,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  amenityText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.midnightNavy,
-  },
-  statStrip: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-  },
-  statBox: {
-    flex: 1,
-    backgroundColor: COLORS.midnightNavy,
-    borderRadius: RADII.md,
-    padding: SPACING.sm,
-    gap: 2,
-  },
-  statLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.tangerine,
-    letterSpacing: 0.5,
-  },
-  statVal: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.iceBlue,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-    marginTop: 4,
-  },
-  flexBtn: {
-    flex: 1,
-  },
-});
+  return (
+    <Page>
+      <View style={t.row}>
+        <View style={t.col}>
+          <Text style={t.heading}>My Room</Text>
+          <Text style={t.muted}>Assigned accommodation & stay details</Text>
+        </View>
+        <Badge tone={room.bookingStatus === 'ACTIVE' ? 'good' : 'wait'}>
+          {room.bookingStatus === 'ACTIVE' ? 'Active Stay' : room.bookingStatus.replace('_', ' ')}
+        </Badge>
+      </View>
+      <View style={t.card}>
+        <View style={compact ? t.list : t.row}>
+          <View style={[t.info, !compact && t.col]}>
+            <View style={t.row}>
+              <DoorOpen color={colors.link} size={18} />
+              <Text style={[t.small, { color: colors.link }]}>Room Number</Text>
+            </View>
+            <Text style={[t.heading, { color: colors.link }]}>Room {room.roomNumber}</Text>
+          </View>
+          <View style={[t.info, !compact && t.col, { backgroundColor: colors.primary }]}>
+            <View style={t.row}>
+              <BedDouble color="#fff" size={18} />
+              <Text style={[t.small, { color: '#fff' }]}>Assigned Bed</Text>
+            </View>
+            <Text style={[t.heading, { color: '#fff' }]}>Bed {room.bedNumber}</Text>
+          </View>
+        </View>
+        <View style={t.line} />
+        <View style={{ gap: 12 }}>
+          <View style={[t.row, { alignItems: 'flex-start' }]}>
+            <View style={t.col}>
+              <Text style={t.small}>Floor</Text>
+              <Text style={t.value}>{room.floorNumber ?? '—'}</Text>
+            </View>
+            <View style={t.col}>
+              <Text style={t.small}>Room Type</Text>
+              <Text style={t.value}>{room.roomType?.replace(/_/g, ' ') ?? '—'}</Text>
+            </View>
+          </View>
+          <View style={[t.row, { alignItems: 'flex-start' }]}>
+            <View style={t.col}>
+              <Text style={t.small}>Monthly Rent</Text>
+              <Text style={t.value}>{money(room.agreedMonthlyRent)}</Text>
+            </View>
+            <View style={t.col}>
+              <Text style={t.small}>Joining Date</Text>
+              <Text style={t.value}>{date(room.checkInDate)}</Text>
+            </View>
+          </View>
+        </View>
+        {features.length > 0 && <Text style={t.small}>{features.join(' | ')}</Text>}
+        {room.expectedCheckOutDate && (
+          <Pair label="Planned Departure">{date(room.expectedCheckOutDate)}</Pair>
+        )}
+      </View>
+      {property}
+      <Text style={t.subheading}>Manage Stay</Text>
+      <View style={t.card}>
+        <Item
+          onPress={() => nav.navigate('Stay', { bookingId: room.bookingId, view: 'Agreement' })}
+        >
+          Financial Terms
+        </Item>
+        <Item onPress={() => nav.navigate('Stay', { bookingId: room.bookingId, view: 'Deposit' })}>
+          Security Deposit
+        </Item>
+        <Item onPress={() => nav.navigate('Stay', { bookingId: room.bookingId, view: 'Notice' })}>
+          {room.expectedCheckOutDate ? 'Move-Out Status' : 'Request to Leave PG'}
+        </Item>
+      </View>
+      {rentRevisions.length > 0 && (
+        <Text style={t.title}>
+          {rentRevisions.some((r) => r.status === 'PENDING_RESIDENT_ACCEPTANCE')
+            ? 'Pending Rent Revision Proposals'
+            : 'Rent Revision History'}
+        </Text>
+      )}
+      {rentRevisions.map((r) => (
+        <View key={r.id} style={t.card}>
+          <Pair label="Previous rent">{money(r.previousMonthlyRent)}</Pair>
+          <Pair label="Proposed rent">{money(r.proposedMonthlyRent)}</Pair>
+          <Pair label="Effective">{date(r.effectiveDate)}</Pair>
+          <Text style={t.body}>{r.reason}</Text>
+          {r.status === 'PENDING_RESIDENT_ACCEPTANCE' ? (
+            <>
+              {[true, false].map((accept) => (
+                <Button
+                  key={String(accept)}
+                  testID={(accept ? 'accept' : 'reject') + '-revision-' + r.id}
+                  disabled={mutating}
+                  secondary={!accept}
+                  onPress={() =>
+                    void respondRentRevision(r.id, {
+                      accept,
+                      remarks: accept ? 'Agreed by resident' : 'Declined by resident',
+                    }).catch(() => {})
+                  }
+                >
+                  {accept ? 'Accept' : 'Decline'}
+                </Button>
+              ))}
+            </>
+          ) : (
+            <Badge>{r.status.replace(/_/g, ' ')}</Badge>
+          )}
+        </View>
+      ))}
+      <PastStays />
+      {amenities && (
+        <Sheet title="Property & Amenities" close={() => setAmenities(false)}>
+          {property}
+          <View style={t.card}>
+            <Text style={t.title}>Your Room Features</Text>
+            <Text style={t.body}>
+              {room.roomType} · Floor {room.floorNumber} · Room {room.roomNumber}
+            </Text>
+            <Text style={t.muted}>{features.join(' · ')}</Text>
+          </View>
+        </Sheet>
+      )}
+    </Page>
+  );
+}
+export function PastStays() {
+  const { bookings, bookingsMeta, fetchBookings } = usePortalData();
+  const nav = useTenantNav();
+  const past = bookings.filter((b) => b.status === 'CHECKED_OUT');
+  return (
+    <>
+      {past.length > 0 && (
+        <View style={t.card}>
+          <Text style={t.title}>Past Stay Records</Text>
+          {past.map((b) => (
+            <Item
+              key={b.id}
+              onPress={() => nav.navigate('Stay', { bookingId: b.id, view: 'History' })}
+            >
+              {date(b.checkInDate)} – {date(b.actualCheckOutDate)}
+            </Item>
+          ))}
+        </View>
+      )}
+      {bookingsMeta.hasNext && (
+        <Link onPress={() => fetchBookings({ page: bookingsMeta.page + 1, append: true })}>
+          More stays
+        </Link>
+      )}
+    </>
+  );
+}

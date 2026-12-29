@@ -6,6 +6,8 @@ import {
   BedItem,
   BedStatus,
   BookingItem,
+  StayDetails,
+  BankSummary,
   BookingStatus,
   ComplaintCategory,
   ComplaintItem,
@@ -13,17 +15,12 @@ import {
   ComplaintStatus,
   DepositStatus,
   FoodMenuDay,
-  GatewayPaymentMethod,
-  GatewayPaymentOrder,
-  GatewayPaymentSummary,
-  GatewayRefundItem,
   InvitationStatus,
   InvoiceItem,
   MonthlyGenerationResult,
   NotificationItem,
   NotificationPreferences,
   OwnerDashboardStats,
-  OwnerGatewayStatus,
   OwnerProfile,
   PagedResponse,
   PaymentDocumentItem,
@@ -61,13 +58,6 @@ export const pgApi = {
     city?: string;
     state?: string;
     postalCode?: string;
-    upiId?: string;
-    upiPayeeName?: string;
-    bankAccountHolder?: string;
-    bankName?: string;
-    bankAccountNumber?: string;
-    bankIfscCode?: string;
-    settlementAccountMasked?: string;
   }) => apiRequest<OwnerProfile>('/owners/me', { method: 'PUT', body: payload }),
 
   // Properties CRUD & Search & Rent Config
@@ -107,7 +97,7 @@ export const pgApi = {
   ) => apiRequest<PropertyItem>(`/properties/${id}`, { method: 'PUT', body: payload }),
   updatePropertyRentConfig: (
     id: string,
-    payload: { defaultBillingDay: number; gracePeriodDays: number; lateFeeAmount: number }
+    payload: { defaultBillingDay: number; gracePeriodDays: number; lateFeeAmount: number; noticePeriodDays?: number; noticeDeadlineDay?: number }
   ) => apiRequest<PropertyItem>(`/properties/${id}/rent-config`, { method: 'PATCH', body: payload }),
   deactivateProperty: (id: string) => apiRequest<void>(`/properties/${id}`, { method: 'DELETE' }),
 
@@ -121,6 +111,9 @@ export const pgApi = {
   }) => apiRequest<PagedResponse<RoomItem>>(`/rooms/search${buildQueryString(params)}`),
   listRooms: (propertyId?: string) =>
     apiRequest<RoomItem[]>(`/rooms${buildQueryString({ propertyId })}`),
+  updateRoom: (id: string, body: Pick<RoomItem, 'propertyId' | 'roomNumber' | 'floorNumber' | 'sharingType' |
+    'baseMonthlyRent' | 'hasAttachedBathroom' | 'hasBalcony'>) =>
+    apiRequest<RoomItem>(`/rooms/${id}`, { method: 'PUT', body }),
   createRoom: (payload: {
     propertyId: string;
     roomNumber: string;
@@ -158,15 +151,17 @@ export const pgApi = {
     idProofType?: string;
     idProofLast4?: string;
   }) => apiRequest<ResidentItem>('/residents', { method: 'POST', body: payload }),
+  rejectResidentKyc: (profileId: string, reason: string) =>
+    apiRequest<ResidentItem>(`/residents/${profileId}/reject-kyc`, { method: 'PATCH', body: { reason } }),
   verifyResidentKyc: (residentProfileId: string) =>
     apiRequest<ResidentItem>(`/residents/${residentProfileId}/verify-kyc`, { method: 'PATCH' }),
   generateInvitation: (
     residentProfileId: string,
-    payload?: { propertyId?: string; expiresInHours?: number }
+    payload?: { propertyId?: string; roomId?: string; bedId?: string; expiresInHours?: number }
   ) =>
     apiRequest<ResidentInvitationItem>(`/residents/${residentProfileId}/invitations`, {
       method: 'POST',
-      body: payload ?? { expiresInHours: 72 },
+      body: payload ?? {},
     }),
   searchInvitations: (params: {
     propertyId?: string;
@@ -178,6 +173,8 @@ export const pgApi = {
     apiRequest<PagedResponse<ResidentInvitationItem>>(
       `/residents/invitations${buildQueryString(params)}`
     ),
+  resendInvitation: (id: string) =>
+    apiRequest<ResidentInvitationItem>(`/residents/invitations/${id}/resend`, { method: 'POST' }),
   revokeInvitation: (invitationId: string) =>
     apiRequest<ResidentInvitationItem>(`/residents/invitations/${invitationId}/revoke`, {
       method: 'PATCH',
@@ -191,6 +188,25 @@ export const pgApi = {
     page?: number;
     size?: number;
   }) => apiRequest<PagedResponse<BookingItem>>(`/bookings/search${buildQueryString(params)}`),
+  getBank: () => apiRequest<BankSummary>('/owners/me/bank'),
+  saveBank: (body: { accountHolder: string; bankName: string; accountNumber: string;
+    confirmAccountNumber: string; ifsc: string; upiId: string; accountType: 'CURRENT' | 'SAVINGS';
+    otp: string; challengeId: string }) =>
+    apiRequest<BankSummary>('/owners/me/bank', { method: 'PUT', body }),
+  getStay: (id: string) => apiRequest<StayDetails>(`/bookings/${id}/stay`),
+  reviewNotice: (id: string, body: { expectedCheckOutDate: string; notes: string }) =>
+    apiRequest<StayDetails>(`/bookings/${id}/stay/review`, { method: 'POST', body }),
+  settleStay: (id: string, body: { deductions: StayDetails['deductions']; notes: string }) =>
+    apiRequest<StayDetails>(`/bookings/${id}/stay/settle`, { method: 'POST', body }),
+  recordRefund: (id: string, body: { reference: string }) =>
+    apiRequest<StayDetails>(`/bookings/${id}/stay/refund`, { method: 'POST', body }),
+  recordSettlementCredit: (id: string, body: { reference: string; paymentMethod: PaymentMethod; amountPaise: number }) =>
+    apiRequest<StayDetails>(`/bookings/${id}/stay/settlement-credit`, { method: 'POST', body }),
+  confirmJoining: (id: string, body: {
+    checkInDate: string; joiningRentPaise: number; depositPaise: number; refundableDepositPaise: number;
+  }) => apiRequest<StayDetails>(`/bookings/${id}/stay/confirm-joining`, { method: 'POST', body }),
+  activateStay: (id: string, body: { reference: string; paymentMethod: PaymentMethod }) =>
+    apiRequest<StayDetails>(`/bookings/${id}/stay/activate`, { method: 'POST', body }),
   listBookings: () => apiRequest<BookingItem[]>('/bookings'),
   createBooking: (payload: {
     residentId: string;
@@ -198,6 +214,9 @@ export const pgApi = {
     checkInDate: string;
     agreedMonthlyRent: number;
     securityDepositAmount: number;
+    reserve?: boolean;
+    includeJoiningDay?: boolean;
+    refundableDepositPaise?: number;
     depositStatus: DepositStatus;
     notes?: string;
   }) => apiRequest<BookingItem>('/bookings', { method: 'POST', body: payload }),
@@ -335,69 +354,15 @@ export const pgApi = {
       method: 'POST',
     }),
 
-  // Easebuzz Gateway Checkout, Verification, Refunds & Slices Reconciliation
-  getGatewayPaymentSummary: (invoiceId: string) =>
-    apiRequest<GatewayPaymentSummary>(`/payments/gateway/resident/summary/${invoiceId}`),
-  createGatewayOrder: (payload: {
-    invoiceId: string;
-    paymentMethod: GatewayPaymentMethod;
-    upiApp?: string;
-    idempotencyKey: string;
-  }) =>
-    apiRequest<GatewayPaymentOrder>('/payments/gateway/orders', {
-      method: 'POST',
-      body: payload,
-    }),
-  notifyGatewayOrderReturn: (
-    orderId: string,
-    payload: { outcomeHint: 'RETURNED' | 'CANCELLED' | 'FAILED'; reason?: string }
-  ) =>
-    apiRequest<GatewayPaymentOrder>(`/payments/gateway/orders/${orderId}/return`, {
-      method: 'POST',
-      body: payload,
-    }),
-  listGatewayOrders: (propertyId?: string) =>
-    apiRequest<GatewayPaymentOrder[]>(`/payments/gateway/orders${buildQueryString({ propertyId })}`),
-  getGatewayOrder: (orderId: string, sync = true) =>
-    apiRequest<GatewayPaymentOrder>(`/payments/gateway/orders/${orderId}?sync=${sync ? 'true' : 'false'}`),
-  syncGatewayOrder: (orderId: string) =>
-    apiRequest<GatewayPaymentOrder>(`/payments/gateway/orders/${orderId}/sync`, {
-      method: 'POST',
-    }),
-  getGatewayOrderReceipt: (orderId: string) =>
-    apiRequest<PaymentReceiptData>(`/payments/gateway/orders/${orderId}/receipt`),
-  initiateGatewayRefund: (orderId: string, payload: { amount?: number; reason: string }) =>
-    apiRequest<GatewayRefundItem>(`/payments/gateway/orders/${orderId}/refund`, {
-      method: 'POST',
-      body: payload,
-    }),
-  listGatewayRefunds: (orderId: string) =>
-    apiRequest<GatewayRefundItem[]>(`/payments/gateway/orders/${orderId}/refunds`),
-  reconcileGatewayOrders: () =>
-    apiRequest<GatewayPaymentOrder[]>('/payments/gateway/reconcile', {
-      method: 'POST',
-    }),
-  getOwnerGatewayStatus: () => apiRequest<OwnerGatewayStatus>('/owners/me/gateway-status'),
-  updateOwnerGatewayConfig: (payload: {
-    gatewaySubMerchantId?: string;
-    gatewaySplitLabel?: string;
-    gatewayKycStatus?: string;
-    gatewaySlicesEnabled?: boolean;
-    gatewayOnboardingNotes?: string;
-  }) =>
-    apiRequest<OwnerGatewayStatus>('/owners/me/gateway-config', {
-      method: 'PUT',
-      body: payload,
-    }),
-
   // Verified Direct Rent Payments & Owner Reconciliation
   getResidentCheckoutDetails: (invoiceId: string) =>
-    apiRequest<ResidentCheckoutDetails>(`/payments/resident/checkout-details/${invoiceId}`),
+    apiRequest<ResidentCheckoutDetails>(`/payments/resident/checkout-details/${invoiceId}`, { method: 'POST' }),
   submitDirectPayment: (payload: {
     invoiceId: string;
     paymentMethod: PaymentMethod;
     amount?: number;
     utrReference: string;
+    intentReference?: string;
     payerUpiId?: string;
     payerName?: string;
     bankName?: string;

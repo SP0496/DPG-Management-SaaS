@@ -14,6 +14,27 @@ import java.util.UUID;
 
 public interface BedRepository extends JpaRepository<Bed, UUID> {
 
+    interface DashboardCounts {
+        long getTotalBeds();
+        long getOccupiedBeds();
+        long getVacantBeds();
+        long getMaintenanceBeds();
+    }
+
+    @org.springframework.data.jpa.repository.Query("""
+            select count(e) as totalBeds,
+                   count(case when e.status = OCCUPIED then 1 end) as occupiedBeds,
+                   count(case when e.status = VACANT then 1 end) as vacantBeds,
+                   count(case when e.status in (MAINTENANCE, RESERVED) then 1 end) as maintenanceBeds
+            from Bed e where e.ownerId = :ownerId
+              and (cast(:propertyId as uuid) is null or exists (select 1 from Room r where r.id = e.roomId
+                   and r.ownerId = :ownerId
+                   and r.active = true
+                   and r.propertyId = :propertyId))
+            """)
+    DashboardCounts dashboardCounts(UUID ownerId, UUID propertyId);
+
+
     List<Bed> findAllByRoomIdAndOwnerId(UUID roomId, UUID ownerId);
 
     List<Bed> findAllByRoomIdInAndOwnerId(Collection<UUID> roomIds, UUID ownerId);

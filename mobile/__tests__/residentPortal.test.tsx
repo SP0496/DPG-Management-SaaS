@@ -374,8 +374,9 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
     const screen = render(<App />);
 
     // 1. Resident Home Dashboard
-    expect(await screen.findByText('Maple Executive PG - Room 402 (402-A)')).toBeTruthy();
-    expect(screen.getAllByText('₹15,000').length).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByText('Room 402 · Bed 402-A')).toBeTruthy();
+    expect(screen.getByText('Maple Executive PG')).toBeTruthy();
+    expect(screen.getAllByText('₹15,000.00').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Rooftop Tank Cleaning')).toBeTruthy();
 
     // 2-6. My Room & Property details (read-only)
@@ -388,15 +389,16 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
     // 7. Rent Invoices
     fireEvent.press(screen.getByText('Payments'));
     expect(await screen.findByText('INV-MAPLE-402')).toBeTruthy();
-    expect(screen.getByText('Total: ₹15,000')).toBeTruthy();
+    expect(screen.getByText('Total: ₹15,000.00')).toBeTruthy();
     expect(screen.queryByText('Edit Rent')).toBeNull();
 
     // 10-11. Raise & Track Complaints
+    fireEvent.press(screen.getByText('Home'));
     fireEvent.press(screen.getByText('Complaints'));
     expect(
       await screen.findByText('Owner Resolution Note: ISP technician visiting tomorrow morning.')
     ).toBeTruthy();
-    const raiseButtons = await screen.findAllByText('Raise Issue');
+    const raiseButtons = await screen.findAllByText('Raise a Complaint');
     fireEvent.press(raiseButtons[0]);
     fireEvent.changeText(screen.getByTestId('resident-complaint-title'), 'Geyser tripping MCB');
     fireEvent.changeText(
@@ -408,13 +410,153 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
 
     // 14. Profile tab
     fireEvent.press(screen.getByText('Profile'));
-    expect(await screen.findByText('PG Assignment & KYC Summary')).toBeTruthy();
+    expect(await screen.findByText('KYC Details')).toBeTruthy();
 
     // 12-13. Weekly Food Menu backed by DB
     fireEvent.press(screen.getByText('Home'));
     fireEvent.press(await screen.findByText('Weekly Food Menu'));
     expect(await screen.findByText('Masala Dosa & Filter Coffee')).toBeTruthy();
     expect(screen.getByText('Samosa & Ginger Tea')).toBeTruthy();
+  });
+
+  it('opens the Tenant PIN dialog and closes it without changing security', async () => {
+    globalThis.fetch = buildFullResidentFetchMock() as unknown as typeof fetch;
+    const screen = render(<App />);
+    await screen.findByText('Room 402 · Bed 402-A');
+    fireEvent.press(screen.getByText('Profile'));
+    fireEvent.press(await screen.findByText('Account Settings'));
+    fireEvent.press(await screen.findByTestId('settings-set-pin-button'));
+    expect(screen.getByTestId('set-new-pin-input')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Close PIN dialog'));
+    expect(screen.queryByTestId('set-new-pin-input')).toBeNull();
+    expect(screen.getByTestId('settings-set-pin-button')).toBeTruthy();
+  });
+
+  it('does not open intent or QR when no verified beneficiary is available', async () => {
+    const fallback = buildFullResidentFetchMock();
+    globalThis.fetch = jest.fn((url:string, init?: RequestInit) => {
+      if (url.includes('/payments/resident/checkout-details/')) {
+        return jsonResponse({
+          invoiceId: url.split('/').pop(), status:'ISSUED', invoiceNumber: 'INV-MAPLE-402',
+          outstandingAmount: 15000, outstandingAmountPaise: 1500000,
+          items: [], ownerUpiId: 'not-verified@example', upiDeepLink: null,
+        });
+      }
+      return fallback(url,init);
+    }) as unknown as typeof fetch;
+    const screen = render(<App />);
+    fireEvent.press(await screen.findByText('Payments'));
+    fireEvent.press(await screen.findByTestId('pay-rent-button'));
+    expect(await screen.findByText(/A verified beneficiary is required/)).toBeTruthy();
+    expect(screen.queryByTestId('launch-upi-intent-button')).toBeNull();
+    expect(screen.queryByText(/not-verified@example/)).toBeNull();
+    fireEvent.press(screen.getByText('UPI QR'));
+    expect(screen.queryByTestId('upi-qr-matrix')).toBeNull();
+    fireEvent.press(screen.getByTestId('submit-utr-payment-button'));
+    expect(await screen.findByText(/Enter a valid transaction reference/)).toBeTruthy();
+    expect(fallback.mock.calls.some(([url,init])=>url.endsWith('/payments/submissions') && init?.method==='POST')).toBe(false);
+  });
+
+  it('confirms tenant joining terms without claiming payment or activating a bed', async () => {
+    const fallback = buildFullResidentFetchMock();
+    const pending = { id: 'pending', status: 'PENDING', checkInDate: '2024-02-14',
+      depositStatus: 'PENDING', agreedMonthlyRent: 9000 };
+    const details = { bookingId: pending.id, depositPaise: 900000, refundableDepositPaise: 800000,
+      joiningRentPaise: 465517, includeJoiningDay: false,
+      accommodation: { propertyName: 'Garden Court', roomNumber: '205', bedCode: '205-A' } };
+    const requests = jest.fn((url: string, init?: RequestInit) => {
+      if (url.endsWith('/residents/me/dashboard')) {
+        return jsonResponse({ profile: { fullName: 'Test Occupant' }, assignedRoom: null,
+          recentPayments: [], pendingInvoices: [], recentAnnouncements: [], recentComplaints: [] });
+      }
+      if (url.includes('/bookings/search')) {
+        return jsonResponse({ items: [pending], page: 0, totalElements: 1, totalPages: 1, hasNext: false });
+      }
+      if (url.endsWith('/pending/stay')) return jsonResponse({ ...details, joiningConfirmed: false });
+      if (url.endsWith('/pending/stay/confirm-joining') && init?.method === 'POST') {
+        return jsonResponse({ ...details, joiningConfirmed: true });
+      }
+      return fallback(url, init);
+    });
+    globalThis.fetch = requests as unknown as typeof fetch;
+    const screen = render(<App />);
+    fireEvent.press(await screen.findByText('Continue Registration'));
+    expect(await screen.findByText('Room 205 · Bed 205-A')).toBeTruthy();
+    fireEvent.press(screen.getByText('Confirm Joining Date & Amounts'));
+    expect(await screen.findByText(/reserved pending owner confirmation/)).toBeTruthy();
+    const request = requests.mock.calls.find(([url]) => url.endsWith('/confirm-joining'));
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+      checkInDate: pending.checkInDate, joiningRentPaise: 465517, depositPaise: 900000, refundableDepositPaise: 800000,
+    });
+    expect(requests.mock.calls.some(([url]) => url.endsWith('/activate'))).toBe(false);
+  });
+
+  it('reviews a departure date before PATCH and keeps the stay assigned while awaiting approval', async () => {
+    const fallback = buildFullResidentFetchMock();
+    const booking = { id:'bk-9', status:'ACTIVE', checkInDate:'2026-10-15', depositStatus:'PAID' };
+    const fetchMock=jest.fn((url:string, init?:RequestInit)=>{
+      if(url.includes('/bookings/search')) return jsonResponse({items:[booking],page:0,totalElements:1,totalPages:1,hasNext:false});
+      if(url.endsWith('/bookings/bk-9/stay')) return jsonResponse({bookingId:booking.id,noticeApproved:false,ownerInitiated:false});
+      if(url.endsWith('/bookings/bk-9/notice')&&init?.method==='PATCH'){
+        booking.status='NOTICE_GIVEN';
+        return jsonResponse({...booking,expectedCheckOutDate:'2099-05-31'});
+      }
+      return fallback(url,init);
+    });
+    globalThis.fetch=fetchMock as unknown as typeof fetch;
+    const screen=render(<App/>);
+    fireEvent.press(await screen.findByText('Request to Leave PG'));
+    fireEvent.changeText(await screen.findByLabelText('Requested Move-Out Date'),'2099-02-31');
+    fireEvent.changeText(screen.getByLabelText('Reason for Leaving'),'Relocation');
+    fireEvent.press(screen.getByText('Review Notice'));
+    expect(screen.getByText(/Choose a valid departure date/)).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText('Requested Move-Out Date'),'2099-05-31');
+    fireEvent.press(screen.getByText('Review Notice'));
+    expect(fetchMock.mock.calls.some(([url])=>url.endsWith('/notice'))).toBe(false);
+    fireEvent.press(screen.getByText('Submit Notice'));
+    // The booking updates before StayScreen reloads the notice details.
+    await waitFor(() => {
+      const stayReads = fetchMock.mock.calls.filter(([url]) => url.endsWith('/bookings/bk-9/stay'));
+      expect(stayReads.length).toBeGreaterThan(1);
+      expect(screen.queryByLabelText('Loading stay')).toBeNull();
+      expect(screen.getByText('Under Review')).toBeTruthy();
+      expect(screen.getByText(/bed remains assigned/)).toBeTruthy();
+    });
+    const request=fetchMock.mock.calls.find(([url])=>url.endsWith('/notice'))?.[1];
+    expect(JSON.parse(String(request?.body))).toEqual({expectedCheckOutDate:'2099-05-31',notes:'Relocation'});
+    expect(fetchMock.mock.calls.some(([url])=>url.endsWith('/checkout'))).toBe(false);
+  });
+
+  it('shows a refund as pending until the owner records a transfer reference', async () => {
+    const fallback = buildFullResidentFetchMock();
+    let refundReference: string | undefined;
+    const closed = {
+      id: 'past', status: 'CHECKED_OUT', depositStatus: 'PAID',
+      checkInDate: '2024-02-13', actualCheckOutDate: '2024-03-31',
+    };
+    globalThis.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (url.includes('/bookings/search')) {
+        return jsonResponse({ items: [closed], page: 0, totalElements: 1, totalPages: 1, hasNext: false });
+      }
+      if (url.endsWith('/bookings/past/stay')) {
+        return jsonResponse({
+          bookingId: 'past', depositPaise: 500000, refundableDepositPaise: 440000,
+          deductions: [{ reason: 'Key replacement', amountPaise: 3050 }], settled: true,
+          additionalDuePaise: 0, refundPaise: 436950, refundReference,
+        });
+      }
+      return fallback(url, init);
+    }) as unknown as typeof fetch;
+    const screen = render(<App />);
+    fireEvent.press(await screen.findByText(/13 Feb 2024/));
+    expect(await screen.findByText('Refund Pending')).toBeTruthy();
+    expect(screen.getByText('Key replacement')).toBeTruthy();
+    expect(screen.getByText('₹4,369.50')).toBeTruthy();
+    expect(screen.queryByText('View Refund Receipt')).toBeNull();
+    refundReference = 'refund-test-reference';
+    fireEvent.press(screen.getByText('Refresh Status'));
+    fireEvent.press(await screen.findByText('View Refund Receipt'));
+    expect(await screen.findByText('refund-test-reference')).toBeTruthy();
   });
 
   it('displays Payment History and previews and downloads official Rent Receipts', async () => {
@@ -560,7 +702,7 @@ describe('Resident Portal Complete Flows, Read-Only Security & States', () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const screen = render(<App />);
 
-    expect(await screen.findByText('Siddharth Rao', {}, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByText(/Good (morning|afternoon|evening), Siddharth/, {}, { timeout: 5000 })).toBeTruthy();
     fireEvent.press(screen.getByText('Payments'));
 
     expect(await screen.findByText('INV-UPCOMING-1')).toBeTruthy();

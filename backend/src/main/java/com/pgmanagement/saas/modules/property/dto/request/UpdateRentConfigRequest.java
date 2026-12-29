@@ -25,6 +25,8 @@ public class UpdateRentConfigRequest {
     @DecimalMin(value = "0.00", message = "Late fee cannot be negative")
     private BigDecimal lateFeeAmount;
 
+    private Integer noticePeriodDays;
+    private Integer noticeDeadlineDay;
     private Boolean gstEnabled;
 
     @Min(value = 0, message = "GST rate cannot be negative")

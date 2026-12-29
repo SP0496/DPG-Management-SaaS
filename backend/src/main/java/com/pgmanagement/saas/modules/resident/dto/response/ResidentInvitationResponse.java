@@ -1,5 +1,6 @@
 package com.pgmanagement.saas.modules.resident.dto.response;
 
+import com.pgmanagement.saas.modules.resident.entity.DeliveryStatus;
 import com.pgmanagement.saas.modules.resident.entity.InvitationStatus;
 import lombok.Builder;
 import lombok.Data;
@@ -18,7 +19,9 @@ public class ResidentInvitationResponse {
     private UUID residentUserId;
     private String residentName;
     private String phone;
-    private String inviteCode;
+    private UUID roomId;
+    private UUID bedId;
+    private DeliveryStatus deliveryStatus;
     private InvitationStatus status;
     private Instant expiresAt;
     private Instant acceptedAt;

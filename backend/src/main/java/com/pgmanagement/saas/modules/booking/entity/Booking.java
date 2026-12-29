@@ -75,4 +75,22 @@ public class Booking extends BaseAuditEntity {
 
     @Column(columnDefinition = "TEXT")
     private String notes;
+
+    @Builder.Default
+    private boolean includeJoiningDay = true;
+    private long refundableDepositPaise;
+    private Long joiningRentPaise;
+    private Long originalRentPaise;
+    private String joiningReference;
+    private String joiningMethod;
+    private String settlementCreditReference;
+    private String settlementCreditMethod;
+    private boolean ownerInitiated;
+    private boolean noticeApproved;
+    private LocalDate noticeDueDate;
+    private LocalDate noticeSubmittedDate;
+    private boolean settlementRecorded;
+    private long refundPaise;
+    private long additionalDuePaise;
+    private String refundReference;
 }

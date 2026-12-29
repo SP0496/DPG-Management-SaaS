@@ -1,6 +1,7 @@
 package com.pgmanagement.saas.modules.auth.sms;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -11,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Retains dispatched OTPs in memory for automated test verification without sending real SMS.
  */
 @Component("mockSmsProvider")
+@Profile("(dev | test) & !prod & !production")
 @Slf4j
 public class MockSmsProvider implements SmsProvider {
 

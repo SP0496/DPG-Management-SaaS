@@ -17,6 +17,8 @@ import {
   verifyAppPin,
 } from '../src/services/appSecurityService';
 import { SecurityProvider, useSecurity } from '../src/context/SecurityContext';
+import * as authContext from '../src/context/AuthContext';
+import * as pinRecoveryAuth from '../src/services/pinRecoveryAuth';
 import { AuthProvider } from '../src/context/AuthContext';
 import { AppLockScreen } from '../src/screens/auth/AppLockScreen';
 import { SecuritySetupModal } from '../src/components/SecuritySetupModal';
@@ -383,11 +385,37 @@ describe('Fingerprint, Face Lock and App PIN Authentication Suite', () => {
       expect(screen.getByText('Enter Application PIN')).toBeTruthy();
     });
 
-    it('handles Forgot PIN flow via Firebase OTP reauthentication and resets PIN', async () => {
-      (sendFirebasePhoneOtp as jest.Mock).mockResolvedValue({
-        verificationId: 'reset-vid-123',
+    it('handles Forgot PIN flow via provider-aware OTP reauthentication and resets PIN', async () => {
+      const authSpy = jest.spyOn(authContext, 'useAuth').mockReturnValue({
+        user: {
+          id: 'user-owner-1',
+          email: null,
+          phone: '+919876543210',
+          fullName: 'Test Owner',
+          role: 'OWNER',
+          active: true,
+        },
+        isBootstrapping: false,
+        isSubmitting: false,
+        isAuthenticated: true,
+        pendingPhone: null,
+        resendCooldown: 0,
+        authError: null,
+        isNewUserSession: false,
+        clearAuthError: jest.fn(),
+        requestOtp: jest.fn(),
+        resendOtp: jest.fn(),
+        verifyOtp: jest.fn(),
+        updateAccountFullName: jest.fn(),
+        signOut: jest.fn(),
       });
-      (confirmFirebaseOtpAndGetIdToken as jest.Mock).mockResolvedValue('id-token-valid');
+      const reqSpy = jest.spyOn(pinRecoveryAuth, 'requestPinRecoveryOtp').mockResolvedValue({
+        provider: 'backend',
+        phone: '+919876543210',
+        challengeId: 'reset-ch-123',
+        resendCooldownSeconds: 30,
+      });
+      const verSpy = jest.spyOn(pinRecoveryAuth, 'verifyPinRecoveryOtp').mockResolvedValue(undefined);
 
       const screen = render(
         <AuthProvider>
@@ -402,6 +430,7 @@ describe('Fingerprint, Face Lock and App PIN Authentication Suite', () => {
       });
 
       expect(screen.getByText('Reset Application PIN')).toBeTruthy();
+      expect(reqSpy).toHaveBeenCalledWith('+919876543210');
 
       // Step 1: Enter OTP
       const otpInput = screen.getByTestId('forgot-pin-otp-input');
@@ -411,6 +440,12 @@ describe('Fingerprint, Face Lock and App PIN Authentication Suite', () => {
         fireEvent.press(screen.getByTestId('verify-forgot-otp-button'));
       });
 
+      expect(verSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: 'backend', challengeId: 'reset-ch-123' }),
+        '654321',
+        expect.objectContaining({ id: 'user-owner-1', phone: '+919876543210' })
+      );
+
       // Step 2: Enter new PIN & confirm
       expect(await screen.findByText('New 4–6 Digit PIN')).toBeTruthy();
       const newPinInput = screen.getByTestId('forgot-new-pin-input');
@@ -419,13 +454,19 @@ describe('Fingerprint, Face Lock and App PIN Authentication Suite', () => {
       fireEvent.changeText(newPinInput, '3344');
       fireEvent.changeText(confirmPinInput, '3344');
 
-      await act(async () => {
-        fireEvent.press(screen.getByTestId('save-forgot-new-pin-button'));
-      });
+      try {
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('save-forgot-new-pin-button'));
+        });
 
-      // Verify that the new PIN unlocks successfully
-      const check = await verifyAppPin('3344');
-      expect(check.success).toBe(true);
+        // Verify that the new PIN unlocks successfully
+        const check = await verifyAppPin('3344');
+        expect(check.success).toBe(true);
+      } finally {
+        authSpy.mockRestore();
+        reqSpy.mockRestore();
+        verSpy.mockRestore();
+      }
     });
   });
 

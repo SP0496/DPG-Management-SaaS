@@ -36,22 +36,4 @@ public class UpsertOwnerProfileRequest {
 
     @Size(max = 20, message = "Postal code cannot exceed 20 characters")
     private String postalCode;
-
-    @Pattern(regexp = "^([a-zA-Z0-9._-]{2,80}@[a-zA-Z0-9.-]{2,40})?$", message = "Invalid UPI ID format")
-    private String upiId;
-
-    @Size(max = 150, message = "UPI payee name cannot exceed 150 characters")
-    private String upiPayeeName;
-
-    @Size(max = 150, message = "Bank account holder name cannot exceed 150 characters")
-    private String bankAccountHolder;
-
-    @Size(max = 120, message = "Bank name cannot exceed 120 characters")
-    private String bankName;
-
-    @Size(max = 50, message = "Bank account number cannot exceed 50 characters")
-    private String bankAccountNumber;
-
-    @Pattern(regexp = "^([A-Z]{4}0[A-Z0-9]{6})?$", message = "Invalid IFSC code format")
-    private String bankIfscCode;
 }

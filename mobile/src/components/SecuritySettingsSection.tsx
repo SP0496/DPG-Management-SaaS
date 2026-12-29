@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Modal,
+  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -17,15 +18,32 @@ import { StatusBadge } from './StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import { useSecurity } from '../context/SecurityContext';
 import {
-  confirmFirebaseOtpAndGetIdToken,
-  sendFirebasePhoneOtp,
-} from '../services/firebasePhoneAuth';
+  PinRecoveryChallenge,
+  requestPinRecoveryOtp,
+  verifyPinRecoveryOtp,
+} from '../services/pinRecoveryAuth';
 import { COLORS } from '../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 import { isValidAppPin } from '../services/appSecurityService';
 import { isValidOtp } from '../utils/validation';
 
-export const SecuritySettingsSection: React.FC = () => {
+function PinDialogBody({ tenant, children }: React.PropsWithChildren<{ tenant: boolean }>) {
+  if (!tenant) return <View style={styles.modalContent}>{children}</View>;
+  return (
+    <ScrollView
+      style={{ flexGrow: 0, width: '100%', maxWidth: 360 }}
+      contentContainerStyle={styles.modalContent}
+      keyboardShouldPersistTaps="handled"
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+export const SecuritySettingsSection: React.FC<{ tenant?: boolean }> = ({ tenant = false }) => {
+  const closeProps = tenant
+    ? { accessibilityLabel: 'Close PIN dialog', hitSlop: 10, accessibilityRole: 'button' as const }
+    : {};
   const { user } = useAuth();
   const {
     capabilities,
@@ -63,7 +81,7 @@ export const SecuritySettingsSection: React.FC = () => {
   const [forgotNewPin, setForgotNewPin] = useState('');
   const [forgotConfirmPin, setForgotConfirmPin] = useState('');
   const [forgotStep, setForgotStep] = useState<'OTP' | 'NEW_PIN'>('OTP');
-  const [forgotOtpHandle, setForgotOtpHandle] = useState<unknown>(null);
+  const [forgotOtpHandle, setForgotOtpHandle] = useState<PinRecoveryChallenge | null>(null);
   const [isProcessingForgot, setIsProcessingForgot] = useState(false);
 
   const handleToggleFingerprint = async (val: boolean) => {
@@ -176,7 +194,7 @@ export const SecuritySettingsSection: React.FC = () => {
 
     setIsProcessingForgot(true);
     try {
-      const handle = await sendFirebasePhoneOtp(user.phone, false);
+      const handle = await requestPinRecoveryOtp(user.phone);
       setForgotOtpHandle(handle);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to send OTP for PIN reset.';
@@ -196,8 +214,7 @@ export const SecuritySettingsSection: React.FC = () => {
 
     setIsProcessingForgot(true);
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await confirmFirebaseOtpAndGetIdToken(forgotOtpHandle as any, cleaned);
+      await verifyPinRecoveryOtp(forgotOtpHandle, cleaned, user);
       setForgotStep('NEW_PIN');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Invalid or expired OTP.';
@@ -246,7 +263,7 @@ export const SecuritySettingsSection: React.FC = () => {
       ) : null}
 
       <AppCard style={styles.card}>
-        <View style={styles.rowBetween}>
+        <View style={tenant ? styles.tenantStack : styles.rowBetween}>
           <View>
             <Text style={TYPOGRAPHY.h2}>App Lock Protection</Text>
             <Text style={TYPOGRAPHY.caption}>
@@ -267,7 +284,7 @@ export const SecuritySettingsSection: React.FC = () => {
           {capabilities.supportsFingerprint ? (
             <View style={styles.bulletRow}>
               <Ionicons name="finger-print-outline" size={16} color={COLORS.midnightNavy} />
-              <Text style={TYPOGRAPHY.caption}>
+              <Text style={[TYPOGRAPHY.caption, tenant && styles.shrink]}>
                 Fingerprint: Supported ({capabilities.isEnrolled ? 'Enrolled' : 'Not Enrolled in OS'})
               </Text>
             </View>
@@ -276,7 +293,7 @@ export const SecuritySettingsSection: React.FC = () => {
           {capabilities.supportsFace ? (
             <View style={styles.bulletRow}>
               <Ionicons name="scan-outline" size={16} color={COLORS.midnightNavy} />
-              <Text style={TYPOGRAPHY.caption}>
+              <Text style={[TYPOGRAPHY.caption, tenant && styles.shrink]}>
                 Face Unlock: Supported ({capabilities.isEnrolled ? 'Enrolled' : 'Not Enrolled in OS'})
               </Text>
             </View>
@@ -292,7 +309,7 @@ export const SecuritySettingsSection: React.FC = () => {
           <View style={styles.rowBetween}>
             <View style={styles.rowLeading}>
               <Ionicons name="finger-print-outline" size={22} color={COLORS.midnightNavy} />
-              <View>
+              <View style={tenant && styles.shrink}>
                 <Text style={TYPOGRAPHY.bodyMedium}>Fingerprint Lock</Text>
                 <Text style={TYPOGRAPHY.caption}>Unlock app using fingerprint</Text>
               </View>
@@ -313,7 +330,7 @@ export const SecuritySettingsSection: React.FC = () => {
           <View style={styles.rowBetween}>
             <View style={styles.rowLeading}>
               <Ionicons name="scan-outline" size={22} color={COLORS.midnightNavy} />
-              <View>
+              <View style={tenant && styles.shrink}>
                 <Text style={TYPOGRAPHY.bodyMedium}>Face Lock</Text>
                 <Text style={TYPOGRAPHY.caption}>Unlock app using face recognition</Text>
               </View>
@@ -333,7 +350,7 @@ export const SecuritySettingsSection: React.FC = () => {
         <View style={styles.rowBetween}>
           <View style={styles.rowLeading}>
             <Ionicons name="keypad-outline" size={22} color={COLORS.midnightNavy} />
-            <View>
+            <View style={tenant && styles.shrink}>
               <Text style={TYPOGRAPHY.bodyMedium}>Application PIN Lock</Text>
               <Text style={TYPOGRAPHY.caption}>4–6 digit custom numeric passcode</Text>
             </View>
@@ -349,7 +366,7 @@ export const SecuritySettingsSection: React.FC = () => {
 
         {/* PIN Management Buttons */}
         {config.pinEnabled ? (
-          <View style={styles.pinActionsRow}>
+          <View style={tenant ? styles.tenantStack : styles.pinActionsRow}>
             <AppButton
               label="Change PIN"
               variant="secondary"
@@ -374,12 +391,13 @@ export const SecuritySettingsSection: React.FC = () => {
       </AppCard>
 
       {/* Set PIN Modal */}
-      <Modal visible={showSetPinModal} animationType="slide" transparent>
+      <Modal visible={showSetPinModal} animationType="slide" transparent
+        onRequestClose={tenant ? () => { if (!isSettingPin) setShowSetPinModal(false); } : undefined}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <PinDialogBody tenant={tenant}>
             <View style={styles.modalHeader}>
-              <Text style={TYPOGRAPHY.h2}>Set Application PIN</Text>
-              <TouchableOpacity onPress={() => setShowSetPinModal(false)} disabled={isSettingPin}>
+              <Text style={[TYPOGRAPHY.h2, tenant && styles.shrink]}>Set Application PIN</Text>
+              <TouchableOpacity {...closeProps} onPress={() => setShowSetPinModal(false)} disabled={isSettingPin}>
                 <Ionicons name="close-circle-outline" size={24} color={COLORS.midnightNavy} />
               </TouchableOpacity>
             </View>
@@ -412,17 +430,19 @@ export const SecuritySettingsSection: React.FC = () => {
               }
               testID="save-new-pin-modal-button"
             />
-          </View>
+          </PinDialogBody>
         </View>
       </Modal>
 
       {/* Change PIN Modal */}
-      <Modal visible={showChangePinModal} animationType="slide" transparent>
+      <Modal visible={showChangePinModal} animationType="slide" transparent
+        onRequestClose={tenant ? () => { if (!isChangingPin) setShowChangePinModal(false); } : undefined}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <PinDialogBody tenant={tenant}>
             <View style={styles.modalHeader}>
-              <Text style={TYPOGRAPHY.h2}>Change Application PIN</Text>
+              <Text style={[TYPOGRAPHY.h2, tenant && styles.shrink]}>Change Application PIN</Text>
               <TouchableOpacity
+                {...closeProps}
                 onPress={() => setShowChangePinModal(false)}
                 disabled={isChangingPin}
               >
@@ -471,17 +491,19 @@ export const SecuritySettingsSection: React.FC = () => {
               }
               testID="update-pin-modal-button"
             />
-          </View>
+          </PinDialogBody>
         </View>
       </Modal>
 
       {/* Forgot PIN Modal */}
-      <Modal visible={showForgotPinModal} animationType="slide" transparent>
+      <Modal visible={showForgotPinModal} animationType="slide" transparent
+        onRequestClose={tenant ? () => { if (!isProcessingForgot) setShowForgotPinModal(false); } : undefined}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <PinDialogBody tenant={tenant}>
             <View style={styles.modalHeader}>
-              <Text style={TYPOGRAPHY.h2}>Reset PIN via Mobile OTP</Text>
+              <Text style={[TYPOGRAPHY.h2, tenant && styles.shrink]}>Reset PIN via Mobile OTP</Text>
               <TouchableOpacity
+                {...closeProps}
                 onPress={() => setShowForgotPinModal(false)}
                 disabled={isProcessingForgot}
               >
@@ -498,9 +520,10 @@ export const SecuritySettingsSection: React.FC = () => {
                   label="SMS Verification Code"
                   placeholder="000000"
                   keyboardType="number-pad"
-                  maxLength={6}
+                  autoComplete="sms-otp"
+                  textContentType="oneTimeCode"
                   value={forgotOtp}
-                  onChangeText={setForgotOtp}
+                  onChangeText={(value) => setForgotOtp(value.replace(/\D/g, '').slice(0, 6))}
                   testID="settings-forgot-otp-input"
                 />
                 <AppButton
@@ -549,7 +572,7 @@ export const SecuritySettingsSection: React.FC = () => {
                 />
               </View>
             )}
-          </View>
+          </PinDialogBody>
         </View>
       </Modal>
     </View>
@@ -564,6 +587,8 @@ const styles = StyleSheet.create({
   card: {
     gap: SPACING.md,
   },
+  tenantStack: { gap: SPACING.sm, alignItems: 'flex-start' },
+  shrink: { flexShrink: 1 },
   rowBetween: {
     flexDirection: 'row',
     justifyContent: 'space-between',

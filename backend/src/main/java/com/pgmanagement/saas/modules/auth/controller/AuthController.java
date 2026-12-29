@@ -7,12 +7,15 @@ import com.pgmanagement.saas.modules.auth.dto.request.RefreshTokenRequest;
 import com.pgmanagement.saas.modules.auth.dto.response.AuthResponse;
 import com.pgmanagement.saas.modules.auth.dto.response.OtpRequestResponse;
 import com.pgmanagement.saas.modules.auth.service.AuthService;
+import com.pgmanagement.saas.modules.resident.service.ResidentInvitationService;
 import com.pgmanagement.saas.modules.users.dto.response.UserResponse;
 import com.pgmanagement.saas.shared.dto.ApiResponse;
 import com.pgmanagement.saas.shared.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,12 +32,24 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final ResidentInvitationService invitations;
+
+    public record InvitationCheck(@NotBlank @Size(max = 32) String phone,
+                                  @NotBlank @Size(max = 128) String inviteCode) {
+        @Override public String toString() { return "InvitationCheck[redacted]"; }
+    }
+
+    @PostMapping("/invitations/verify")
+    public ResponseEntity<ApiResponse<ResidentInvitationService.Verification>> verifyInvitation(
+            @Valid @RequestBody InvitationCheck request) {
+        return ResponseEntity.ok(ApiResponse.success(invitations.precheck(request.phone(), request.inviteCode())));
+    }
 
     @PostMapping("/otp/request")
     @Operation(summary = "Request a 6-digit SMS OTP challenge sent to an Indian mobile number (+91)")
     public ResponseEntity<ApiResponse<OtpRequestResponse>> requestOtp(@Valid @RequestBody OtpRequestDto request) {
         OtpRequestResponse response = authService.requestBackendOtp(request);
-        return ResponseEntity.ok(ApiResponse.success(response, "OTP sent successfully via SMS"));
+        return ResponseEntity.ok(ApiResponse.success(response, "OTP challenge created"));
     }
 
     @PostMapping("/otp/verify")

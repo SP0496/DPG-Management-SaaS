@@ -1,6 +1,7 @@
 package com.pgmanagement.saas.modules.resident.service;
 
-import com.pgmanagement.saas.modules.property.entity.Property;
+import com.pgmanagement.saas.modules.notification.entity.NotificationType;
+import com.pgmanagement.saas.modules.notification.service.NotificationService;
 import com.pgmanagement.saas.modules.property.service.PropertyService;
 import com.pgmanagement.saas.modules.resident.dto.request.CreateInvitationRequest;
 import com.pgmanagement.saas.modules.resident.dto.response.ResidentInvitationResponse;
@@ -9,6 +10,10 @@ import com.pgmanagement.saas.modules.resident.entity.ResidentInvitation;
 import com.pgmanagement.saas.modules.resident.entity.ResidentProfile;
 import com.pgmanagement.saas.modules.resident.repository.ResidentInvitationRepository;
 import com.pgmanagement.saas.modules.resident.repository.ResidentProfileRepository;
+import com.pgmanagement.saas.modules.resident.whatsapp.WhatsAppProvider;
+import com.pgmanagement.saas.modules.room.entity.BedStatus;
+import com.pgmanagement.saas.modules.room.repository.BedRepository;
+import com.pgmanagement.saas.modules.room.repository.RoomRepository;
 import com.pgmanagement.saas.modules.users.entity.Role;
 import com.pgmanagement.saas.modules.users.entity.User;
 import com.pgmanagement.saas.modules.users.repository.UserRepository;
@@ -17,7 +22,11 @@ import com.pgmanagement.saas.shared.exception.BadRequestException;
 import com.pgmanagement.saas.shared.exception.ConflictException;
 import com.pgmanagement.saas.shared.exception.ForbiddenException;
 import com.pgmanagement.saas.shared.exception.ResourceNotFoundException;
+import com.pgmanagement.saas.shared.exception.ServiceUnavailableException;
+import com.pgmanagement.saas.shared.util.PhoneNumberUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,7 +47,13 @@ import java.util.UUID;
 public class ResidentInvitationService {
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
-    private static final int DEFAULT_EXPIRY_HOURS = 72;
+    @Value("${INVITATION_EXPIRY_MINUTES:4320}")
+    private int expiryMinutes;
+
+    private final ObjectProvider<WhatsAppProvider> providers;
+    private final NotificationService notifications;
+    private final RoomRepository rooms;
+    private final BedRepository beds;
 
     private final ResidentInvitationRepository invitationRepository;
     private final ResidentProfileRepository residentProfileRepository;
@@ -50,49 +65,105 @@ public class ResidentInvitationService {
             UUID ownerId,
             UUID residentProfileId,
             CreateInvitationRequest request) {
-        ResidentProfile profile = residentProfileRepository.findByIdAndOwnerId(residentProfileId, ownerId)
+        ResidentProfile profile = residentProfileRepository.findLockedByIdAndOwnerId(residentProfileId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resident not found for this owner"));
+        return issue(profile, request == null ? new CreateInvitationRequest() : request, null);
+    }
 
-        User residentUser = userRepository.findById(profile.getUserId())
+    @Transactional
+    public ResidentInvitationResponse resend(UUID ownerId, UUID invitationId) {
+        UUID userId = invitationRepository.findResidentId(invitationId, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invitation not found"));
+        ResidentProfile profile = residentProfileRepository.findLockedByUserIdAndOwnerId(userId, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Resident not found for this owner"));
+        return issue(profile, new CreateInvitationRequest(), invitationId);
+    }
+
+    private ResidentInvitationResponse issue(ResidentProfile profile, CreateInvitationRequest request, UUID resendId) {
+        WhatsAppProvider provider = providers.getIfAvailable();
+        if (provider == null) {
+            throw new ServiceUnavailableException("WhatsApp invitations are not configured");
+        }
+        UUID ownerId = profile.getOwnerId();
+        User resident = userRepository.findById(profile.getUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("Resident user account not found"));
-
-        if (residentUser.getPhone() == null || residentUser.getPhone().isBlank()) {
-            throw new BadRequestException("Resident must have a verified +91 mobile number before inviting");
+        if (resident.getRole() != Role.RESIDENT || !resident.isActive()) {
+            throw new BadRequestException("Only active resident accounts can be invited");
         }
 
-        UUID propertyId = request != null ? request.getPropertyId() : null;
-        String propertyName = null;
+        String phone = PhoneNumberUtils.normalizeIndianE164(resident.getPhone());
+        Instant now = Instant.now();
+        ResidentInvitation previous = invitationRepository.findFirstByPhoneOrderByCreatedAtDesc(phone).orElse(null);
+        if (resendId != null) {
+            if (previous == null || !previous.getId().equals(resendId) || !previous.getOwnerId().equals(ownerId)
+                    || !previous.getResidentUserId().equals(resident.getId())
+                    || (!previous.getStatus().isOpen() && previous.getStatus() != InvitationStatus.EXPIRED
+                    && previous.getStatus() != InvitationStatus.FAILED)) {
+                throw new ConflictException("This invitation cannot be resent");
+            }
+            request.setPropertyId(previous.getPropertyId());
+            request.setRoomId(previous.getRoomId());
+            request.setBedId(previous.getBedId());
+        }
+        if (previous != null) {
+            if (previous.getStatus().isOpen() && previous.getExpiresAt().isAfter(now) && resendId == null) {
+                throw new ConflictException("An active invitation already exists. Use Resend to replace it.");
+            }
+            if (previous.getCreatedAt().isAfter(now.minusSeconds(60))
+                    || invitationRepository.countByResidentUserIdAndCreatedAtAfter(resident.getId(), now.minusSeconds(3600)) >= 5) {
+                throw new ConflictException("Please wait before sending another invitation");
+            }
+            if (previous.getStatus().isOpen()) {
+                previous.setStatus(previous.getExpiresAt().isAfter(now) ? InvitationStatus.CANCELLED : InvitationStatus.EXPIRED);
+            }
+        }
+
+        if (request.getPropertyId() == null) {
+            var owned = propertyService.listOwnerProperties(ownerId);
+            if (owned.size() > 1) {
+                throw new BadRequestException("Select the property for this invitation");
+            }
+            // Existing owners can onboard profiles before creating their first property.
+            if (owned.size() == 1) request.setPropertyId(owned.get(0).getId());
+        }
+        UUID propertyId = request.getPropertyId();
+        UUID roomId = request.getRoomId();
         if (propertyId != null) {
             propertyService.assertActivePropertyOwnedBy(propertyId, ownerId);
-            Property property = propertyService.findEntityForRead(propertyId);
-            propertyName = property.getName();
+        }
+        if (roomId != null) {
+            rooms.findByIdAndOwnerId(roomId, ownerId)
+                    .filter(room -> room.isActive() && room.getPropertyId().equals(propertyId))
+                    .orElseThrow(() -> new BadRequestException("Select an active room in this property"));
+        }
+        if (request.getBedId() != null) {
+            beds.findByIdAndOwnerId(request.getBedId(), ownerId)
+                    .filter(bed -> bed.getRoomId().equals(roomId) && bed.getPropertyId().equals(propertyId)
+                            && bed.getStatus() == BedStatus.VACANT)
+                    .orElseThrow(() -> new BadRequestException("Select a vacant bed in this room"));
         }
 
-        List<ResidentInvitation> existingPending = invitationRepository
-                .findAllByResidentUserIdAndStatus(residentUser.getId(), InvitationStatus.PENDING);
-        for (ResidentInvitation prev : existingPending) {
-            prev.setStatus(InvitationStatus.REVOKED);
+        int minutes = request.getExpiresInHours() != null ? request.getExpiresInHours() * 60 : expiryMinutes;
+        if (minutes < 1 || minutes > 43200) {
+            throw new BadRequestException("Invitation expiry must be between 1 minute and 30 days");
         }
-        if (!existingPending.isEmpty()) {
-            invitationRepository.saveAll(existingPending);
-        }
-
-        int expiryHours = (request != null && request.getExpiresInHours() != null)
-                ? request.getExpiresInHours()
-                : DEFAULT_EXPIRY_HOURS;
-        String rawInviteCode = generateSecureInviteCode();
-
+        String code = generateSecureInviteCode();
         ResidentInvitation saved = invitationRepository.save(ResidentInvitation.builder()
                 .ownerId(ownerId)
                 .propertyId(propertyId)
-                .residentUserId(residentUser.getId())
-                .phone(residentUser.getPhone())
-                .tokenHash(sha256Hex(rawInviteCode))
-                .status(InvitationStatus.PENDING)
-                .expiresAt(Instant.now().plus(expiryHours, ChronoUnit.HOURS))
+                .roomId(roomId)
+                .bedId(request.getBedId())
+                .residentUserId(resident.getId())
+                .phone(phone)
+                .tokenHash(sha256Hex(code))
+                .status(InvitationStatus.CREATED)
+                .expiresAt(now.plus(minutes, ChronoUnit.MINUTES))
                 .build());
-
-        return toResponse(saved, residentUser.getFullName(), propertyName, rawInviteCode);
+        provider.sendInvitation(saved, code);
+        notifications.createNotification(resident.getId(), ownerId, "GrihaSutra invitation",
+                "Use the invitation sent to your registered mobile number to join your property.",
+                NotificationType.SYSTEM, saved.getId(), "INVITATION", null);
+        return mapWithMetadata(saved);
     }
 
     @Transactional(readOnly = true)
@@ -112,7 +183,8 @@ public class ResidentInvitationService {
                 .stream()
                 .filter(inv -> propertyId == null || propertyId.equals(inv.getPropertyId()))
                 .map(this::mapWithMetadata)
-                .filter(inv -> status == null || inv.getStatus() == status)
+                .filter(inv -> status == null || inv.getStatus() == status
+                        || (status == InvitationStatus.PENDING && inv.getStatus().isOpen()))
                 .filter(inv -> normalizedSearch.isEmpty()
                         || (inv.getResidentName() != null
                                 && inv.getResidentName().toLowerCase(Locale.ROOT).contains(normalizedSearch))
@@ -130,19 +202,19 @@ public class ResidentInvitationService {
         if (invitation.getStatus() == InvitationStatus.ACCEPTED) {
             throw new ConflictException("Accepted invitation cannot be revoked");
         }
-        invitation.setStatus(InvitationStatus.REVOKED);
+        invitation.setStatus(InvitationStatus.CANCELLED);
         return mapWithMetadata(invitationRepository.save(invitation));
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = InvalidInvitation.class)
     public ResidentInvitationResponse acceptInvitationAsResident(UUID residentUserId, String rawInviteCode) {
         User user = userRepository.findById(residentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resident account not found"));
-        ResidentInvitation accepted = verifyAndAcceptCode(user, rawInviteCode, false);
+        ResidentInvitation accepted = verifyAndAcceptCode(user, rawInviteCode);
         return mapWithMetadata(accepted);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = InvalidInvitation.class)
     public void authorizeResidentLogin(User user, String inviteCode) {
         // Owner onboarding creates the resident record before the first verified sign-in.
         boolean firstLogin = user.getLastLoginAt() == null && user.getFirebaseUid() == null;
@@ -152,43 +224,63 @@ public class ResidentInvitationService {
             }
             return;
         }
-        verifyAndAcceptCode(user, inviteCode, firstLogin);
+        verifyAndAcceptCode(user, inviteCode);
     }
 
-    private ResidentInvitation verifyAndAcceptCode(User user, String rawInviteCode, boolean firstLogin) {
-        if (user.getRole() != Role.RESIDENT) {
-            throw new ForbiddenException("Only resident accounts can claim resident invitations");
-        }
-        ResidentInvitation invitation = invitationRepository.findByTokenHash(sha256Hex(rawInviteCode.trim()))
-                .orElseThrow(() -> new BadRequestException("Invalid invitation code"));
+    public record Verification(InvitationStatus status, Instant expiresAt) {}
 
-        if (!invitation.getPhone().equals(user.getPhone())
-                || !invitation.getResidentUserId().equals(user.getId())) {
-            throw new ForbiddenException("Invitation mobile number does not match the signed-in account");
+    // Only a rejected code commits the attempt counter. All other errors roll back as usual.
+    public static class InvalidInvitation extends BadRequestException {
+        public InvalidInvitation() {
+            super("Invalid or expired invitation. Check the mobile number and code or request a new invitation.");
         }
-        if (invitation.getStatus() == InvitationStatus.REVOKED) {
-            throw new BadRequestException("This invitation has been revoked by the PG owner");
+    }
+
+    @Transactional(noRollbackFor = InvalidInvitation.class)
+    public Verification precheck(String rawPhone, String code) {
+        ResidentInvitation invitation = checkCode(PhoneNumberUtils.normalizeIndianE164(rawPhone), code);
+        invitation.setStatus(InvitationStatus.VERIFIED);
+        return new Verification(invitation.getStatus(), invitation.getExpiresAt());
+    }
+
+    private ResidentInvitation checkCode(String phone, String code) {
+        ResidentInvitation invitation = invitationRepository.findFirstByPhoneOrderByCreatedAtDesc(phone)
+                .orElseThrow(InvalidInvitation::new);
+        if (!invitation.getStatus().isOpen()) {
+            throw new InvalidInvitation();
         }
-        if (invitation.getStatus() == InvitationStatus.EXPIRED || invitation.getExpiresAt().isBefore(Instant.now())) {
+        if (!invitation.getExpiresAt().isAfter(Instant.now())) {
             invitation.setStatus(InvitationStatus.EXPIRED);
-            invitationRepository.save(invitation);
-            throw new BadRequestException("This invitation has expired");
+            throw new InvalidInvitation();
         }
-        if (invitation.getStatus() == InvitationStatus.ACCEPTED) {
-            if (firstLogin) {
-                throw new BadRequestException("This invitation has already been used");
+        if (!MessageDigest.isEqual(invitation.getTokenHash().getBytes(StandardCharsets.US_ASCII),
+                sha256Hex(code.trim()).getBytes(StandardCharsets.US_ASCII))) {
+            invitation.setFailedAttempts(invitation.getFailedAttempts() + 1);
+            if (invitation.getFailedAttempts() >= 5) {
+                invitation.setStatus(InvitationStatus.FAILED);
             }
-            return invitation;
+            throw new InvalidInvitation();
         }
-
         if (invitation.getPropertyId() != null) {
             propertyService.assertActivePropertyOwnedBy(invitation.getPropertyId(), invitation.getOwnerId());
         }
+        return invitation;
+    }
+
+    private ResidentInvitation verifyAndAcceptCode(User user, String code) {
+        if (user.getRole() != Role.RESIDENT) {
+            throw new ForbiddenException("Only resident accounts can claim resident invitations");
+        }
+        ResidentInvitation invitation = checkCode(PhoneNumberUtils.normalizeIndianE164(user.getPhone()), code);
+        if (!invitation.getResidentUserId().equals(user.getId())) {
+            throw new ForbiddenException("Invitation does not match the signed-in account");
+        }
         attachResidentProfileToOwnerIfUnassigned(user.getId(), invitation.getOwnerId());
-        invitation.setResidentUserId(user.getId());
         invitation.setStatus(InvitationStatus.ACCEPTED);
         invitation.setAcceptedAt(Instant.now());
-        return invitationRepository.save(invitation);
+        notifications.createNotification(invitation.getOwnerId(), invitation.getOwnerId(), "Tenant registered",
+                "Your tenant has accepted the invitation.", NotificationType.SYSTEM, invitation.getId(), "INVITATION", null);
+        return invitation;
     }
 
     private void attachResidentProfileToOwnerIfUnassigned(UUID residentUserId, UUID ownerId) {
@@ -202,7 +294,7 @@ public class ResidentInvitationService {
     }
 
     private ResidentInvitationResponse mapWithMetadata(ResidentInvitation invitation) {
-        InvitationStatus effectiveStatus = (invitation.getStatus() == InvitationStatus.PENDING
+        InvitationStatus effectiveStatus = (invitation.getStatus().isOpen()
                 && invitation.getExpiresAt().isBefore(Instant.now()))
                 ? InvitationStatus.EXPIRED
                 : invitation.getStatus();
@@ -222,29 +314,10 @@ public class ResidentInvitationService {
                 .residentUserId(invitation.getResidentUserId())
                 .residentName(residentName)
                 .phone(invitation.getPhone())
-                .inviteCode(null)
+                .deliveryStatus(invitation.getDeliveryStatus())
+                .roomId(invitation.getRoomId())
+                .bedId(invitation.getBedId())
                 .status(effectiveStatus)
-                .expiresAt(invitation.getExpiresAt())
-                .acceptedAt(invitation.getAcceptedAt())
-                .createdAt(invitation.getCreatedAt())
-                .build();
-    }
-
-    private ResidentInvitationResponse toResponse(
-            ResidentInvitation invitation,
-            String residentName,
-            String propertyName,
-            String rawInviteCode) {
-        return ResidentInvitationResponse.builder()
-                .id(invitation.getId())
-                .ownerId(invitation.getOwnerId())
-                .propertyId(invitation.getPropertyId())
-                .propertyName(propertyName)
-                .residentUserId(invitation.getResidentUserId())
-                .residentName(residentName)
-                .phone(invitation.getPhone())
-                .inviteCode(rawInviteCode)
-                .status(invitation.getStatus())
                 .expiresAt(invitation.getExpiresAt())
                 .acceptedAt(invitation.getAcceptedAt())
                 .createdAt(invitation.getCreatedAt())

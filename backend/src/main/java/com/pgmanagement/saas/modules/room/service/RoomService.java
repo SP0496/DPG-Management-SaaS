@@ -181,7 +181,9 @@ public class RoomService {
     public BedResponse updateBedStatus(UUID bedId, UUID ownerId, UpdateBedStatusRequest request) {
         Bed bed = bedRepository.findByIdAndOwnerIdForUpdate(bedId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bed not found for this owner"));
-        if (bed.getStatus() == BedStatus.OCCUPIED && request.getStatus() == BedStatus.VACANT) {
+        if (request.getStatus() == BedStatus.OCCUPIED || bed.getStatus() == BedStatus.OCCUPIED
+                || bookingRepository.existsByBedIdAndStatusIn(bedId, List.of(
+                        com.pgmanagement.saas.modules.booking.entity.BookingStatus.PENDING))) {
             throw new BadRequestException("Occupied beds must be released through booking checkout");
         }
         bed.setStatus(request.getStatus());
@@ -202,13 +204,13 @@ public class RoomService {
     }
 
     @Transactional
-    public Bed allocateVacantBed(UUID bedId, UUID ownerId) {
+    public Bed allocateVacantBed(UUID bedId, UUID ownerId, boolean reserve) {
         Bed bed = bedRepository.findByIdAndOwnerIdForUpdate(bedId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bed not found for this owner"));
-        if (bed.getStatus() != BedStatus.VACANT && bed.getStatus() != BedStatus.RESERVED) {
+        if (bed.getStatus() != BedStatus.VACANT) {
             throw new ConflictException("Bed is not currently available for allocation");
         }
-        bed.setStatus(BedStatus.OCCUPIED);
+        bed.setStatus(reserve ? BedStatus.RESERVED : BedStatus.OCCUPIED);
         return bedRepository.save(bed);
     }
 
@@ -216,7 +218,7 @@ public class RoomService {
     public void releaseBed(UUID bedId, UUID ownerId) {
         Bed bed = bedRepository.findByIdAndOwnerIdForUpdate(bedId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bed not found for this owner"));
-        bed.setStatus(BedStatus.VACANT);
+        if (bed.getStatus() == BedStatus.OCCUPIED) bed.setStatus(BedStatus.VACANT);
         bedRepository.save(bed);
     }
 

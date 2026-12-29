@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import App from '../App';
+import { StyleSheet } from 'react-native';
 
 // Don't mock Linking - it causes TurboModuleRegistry errors and NavigationContainer
 // doesn't process deep links in tests anyway. We'll manually simulate the invite flow.
@@ -128,6 +129,26 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
     globalThis.fetch = jest.fn();
   });
 
+  it('keeps a contained logo and accessible back control through owner signup', async () => {
+    const screen = render(<App />);
+    expect(screen.queryByTestId('auth-back')).toBeNull();
+    fireEvent.press(await screen.findByTestId('owner-portal'));
+    expect(await screen.findByText('Welcome Back')).toBeTruthy();
+    const logo = screen.getByTestId('login-brand-logo');
+    expect(logo.props.resizeMode).toBe('contain');
+    expect(StyleSheet.flatten(logo.props.style)).toMatchObject({ width: '100%', height: '100%' });
+    expect(StyleSheet.flatten(screen.getByTestId('auth-logo-frame').props.style)).toMatchObject({ width: '100%', maxWidth: 220, aspectRatio: 4 });
+    fireEvent.press(screen.getByText('Sign Up'));
+    expect(await screen.findByText('Create Your Owner Account')).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByTestId('auth-back').props.style)).toMatchObject({ width: 44, height: 44 });
+    expect(screen.getByTestId('auth-scroll')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('auth-back'));
+    expect(await screen.findByText('Welcome Back')).toBeTruthy();
+    expect(screen.queryByTestId('registration-email-input')).toBeNull();
+    fireEvent.press(screen.getByTestId('auth-back'));
+    expect(await screen.findByTestId('owner-portal')).toBeTruthy();
+  });
+
   it('validates owner registration and sends the email only with phone verification', async () => {
     const email = 'owner@example.com';
     const fetchMock = jest.mocked(globalThis.fetch);
@@ -159,7 +180,8 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
     });
 
     const screen = render(<App />);
-    fireEvent.press(await screen.findByText('Sign up'));
+    fireEvent.press(await screen.findByTestId('owner-portal'));
+    fireEvent.press(await screen.findByText('Sign Up'));
     fireEvent.changeText(screen.getByTestId('mobile-fullname-input'), OWNER_USER.fullName);
     fireEvent.changeText(screen.getByTestId('mobile-phone-input'), '9800000001');
     fireEvent.changeText(screen.getByTestId('registration-email-input'), 'bad email');
@@ -169,13 +191,14 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
 
     fireEvent.changeText(screen.getByTestId('registration-email-input'), email);
     fireEvent.press(screen.getByTestId('send-otp-button'));
-    expect(await screen.findByText('Resend OTP in 30s')).toBeTruthy();
+    expect(await screen.findByText('Resend OTP in 00:30')).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/auth/otp/verify'), expect.anything());
 
     fireEvent.changeText(screen.getByTestId('otp-input'), '123456');
     fireEvent.press(screen.getByTestId('verify-otp-button'));
+    expect(await screen.findByText('Mobile number verified.')).toBeTruthy();
     expect(await screen.findByText('Mehta Residency Group')).toBeTruthy();
-  });
+  }, 20000);
 
   it('requests OTP with challengeId, verifies via POST /auth/otp/verify without client role, navigates Owner tabs, and logs out cleanly', async () => {
     let otpRequested = false;
@@ -228,6 +251,7 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
     });
 
     const screen = render(<App />);
+    fireEvent.press(await screen.findByTestId('owner-portal'));
 
     const phoneInput = await screen.findByTestId('mobile-phone-input');
     fireEvent.changeText(phoneInput, '9800000001');
@@ -252,15 +276,21 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
 
     // Navigate to Owner Profile tab and sign out
     fireEvent.press(screen.getByTestId('owner-tab-account'));
-    const signOutBtn = await screen.findByText('Sign Out');
-    fireEvent.press(signOutBtn);
+    fireEvent.press(await screen.findByText('Log Out'));
+    expect(await screen.findByText('Log out of GrihaSutra Kendra?')).toBeTruthy();
+    fireEvent.press(screen.getByText('Cancel'));
+    expect(screen.queryByTestId('owner-confirm-logout')).toBeNull();
+    expect(logoutCalled).toBe(false);
+    expect(await SecureStore.getItemAsync('pg_management_verified_session_v1')).toContain('jwt-access-owner');
+    fireEvent.press(screen.getByText('Log Out'));
+    fireEvent.press(await screen.findByTestId('owner-confirm-logout'));
 
     await waitFor(() => {
       expect(logoutCalled).toBe(true);
     });
 
     // Returns to login screen and wipes SecureStore session
-    expect(await screen.findByTestId('mobile-phone-input')).toBeTruthy();
+    expect(await screen.findByTestId('owner-portal')).toBeTruthy();
     expect(await SecureStore.getItemAsync('pg_management_verified_session_v1')).toBeNull();
   });
 
@@ -269,6 +299,10 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
     const invite = 'PGI-invited-resident';
 
     (globalThis.fetch as jest.Mock).mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/auth/invitations/verify')) {
+        expect(JSON.parse(String(init?.body))).toEqual({ phone: '+919811112222', inviteCode: invite });
+        return jsonFetchResponse({ status: 'VERIFIED' });
+      }
       if (url.endsWith('/auth/otp/request')) {
         return jsonFetchResponse({
           challengeId: 'challenge-res-456',
@@ -311,13 +345,14 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
     });
 
     const screen = render(<App />);
+    fireEvent.press(await screen.findByTestId('tenant-portal'));
 
     // Wait for bootstrap to complete (phone input appears after bootstrap)
     await screen.findByTestId('mobile-phone-input');
 
-    // Manually click "Have a Resident Invite Code?" to show the invite field
+    // Manually click "Have an invitation link? Verify here" to show the invite field
     // (deep linking doesn't auto-process in tests)
-    fireEvent.press(screen.getByText('Have a Resident Invite Code?'));
+    fireEvent.press(screen.getByText('Have an invitation link? Verify here'));
     const inviteInput = await screen.findByTestId('mobile-invite-code-input');
     // Manually set the invite code (simulating deep link pre-fill)
     fireEvent.changeText(inviteInput, invite);
@@ -336,11 +371,12 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
     fireEvent.changeText(otpInput, '123456');
     fireEvent.press(screen.getByTestId('verify-otp-button'));
 
-    expect(await screen.findByText('Emerald Girls PG - Room 204 (204-A)')).toBeTruthy();
+    expect(await screen.findByText('Emerald Girls PG')).toBeTruthy();
+    expect(screen.getByText('Room 204 · Bed 204-A')).toBeTruthy();
     expect(verifyAttempt).toBe(2);
 
     // Verify Resident portal tab navigation works cleanly
-    fireEvent.press(screen.getByText('My Room'));
+    fireEvent.press(screen.getByText('My Room & Property'));
     expect(await screen.findByText('Koramangala, Bengaluru')).toBeTruthy();
   });
 
@@ -394,6 +430,7 @@ describe('Backend-Managed Phone OTP Auth Flow', () => {
     const screen = render(<App />);
 
     expect(await screen.findByText('Mehta Residency Group')).toBeTruthy();
+    expect(screen.queryByText('Mobile number verified.')).toBeNull();
     expect(refreshCalled).toBe(true);
     expect(meCalls).toBe(2);
 

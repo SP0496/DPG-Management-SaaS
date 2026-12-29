@@ -65,7 +65,7 @@ if ($otpHmacSecret -ceq $jwtSecret) {
 $smsProvider = [Environment]::GetEnvironmentVariable('SMS_PROVIDER', 'Process')
 $twoFactorKey = [Environment]::GetEnvironmentVariable('TWOFACTOR_API_KEY', 'Process')
 if ($smsProvider -eq '2factor' -and [string]::IsNullOrWhiteSpace($twoFactorKey)) {
-    Write-Warning 'SMS_PROVIDER=2factor is selected but TWOFACTOR_API_KEY is blank; SmsConfig will fall back to MockSmsProvider.'
+    Write-Warning 'SMS_PROVIDER=2factor is selected but TWOFACTOR_API_KEY is blank. SMS authentication will be disabled.'
 }
 
 if (-not (Test-Path $GoogleServicesMobile)) {

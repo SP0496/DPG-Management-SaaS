@@ -23,12 +23,20 @@ public class CreateBookingRequest {
 
     @NotNull(message = "Agreed monthly rent is required")
     @DecimalMin(value = "0.01", message = "Agreed monthly rent must be positive")
+    @jakarta.validation.constraints.Digits(integer = 10, fraction = 2)
     private BigDecimal agreedMonthlyRent;
 
     @DecimalMin(value = "0.00", message = "Security deposit cannot be negative")
+    @jakarta.validation.constraints.Digits(integer = 10, fraction = 2)
     private BigDecimal securityDepositAmount = BigDecimal.ZERO;
 
     private DepositStatus depositStatus = DepositStatus.PENDING;
+
+    private boolean reserve;
+    private boolean includeJoiningDay = true;
+    @jakarta.validation.constraints.Min(0)
+    @jakarta.validation.constraints.Max(999999999999L)
+    private Long refundableDepositPaise;
 
     private String notes;
 }

@@ -1,7 +1,7 @@
 export function formatINR(value: number | null | undefined): string {
   const num = Number(value ?? 0);
   if (!Number.isFinite(num)) return '₹0';
-  return `₹${Math.round(num).toLocaleString('en-IN')}`;
+  return `₹${num.toLocaleString('en-IN', { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(num) ? 0 : 2 })}`;
 }
 
 export function formatDateShort(iso?: string | null): string {

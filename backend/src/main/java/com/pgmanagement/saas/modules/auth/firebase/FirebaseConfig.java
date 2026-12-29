@@ -51,6 +51,9 @@ public class FirebaseConfig {
         }
 
         FirebaseOptions.Builder builder = FirebaseOptions.builder()
+                .setConnectTimeout(5000)
+                .setReadTimeout(10000)
+                .setWriteTimeout(10000)
                 .setCredentials(credentials);
         if (StringUtils.hasText(properties.getProjectId())) {
             builder.setProjectId(properties.getProjectId().trim());

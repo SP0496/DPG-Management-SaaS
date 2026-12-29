@@ -39,7 +39,7 @@ export const AppInput: React.FC<AppInputProps> = ({
           <Ionicons
             name={iconName}
             size={18}
-            color={focused ? COLORS.tangerineHover : COLORS.midnightNavyMuted}
+            color={error ? COLORS.tangerineHover : focused ? COLORS.brand : COLORS.midnightNavyMuted}
             style={styles.leftIcon}
           />
         )}
@@ -84,11 +84,11 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: COLORS.navyBorder,
     borderRadius: RADII.md,
-    minHeight: 48,
+    minHeight: 54,
     paddingHorizontal: SPACING.md,
   },
   focusedBorder: {
-    borderColor: COLORS.midnightNavy,
+    borderColor: COLORS.brand,
   },
   errorBorder: {
     borderColor: COLORS.tangerineHover,
@@ -110,6 +110,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    fontFamily: 'Inter',
     fontSize: 15,
     color: COLORS.midnightNavy,
     paddingVertical: SPACING.sm,

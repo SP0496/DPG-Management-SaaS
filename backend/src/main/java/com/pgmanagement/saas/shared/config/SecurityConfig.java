@@ -75,8 +75,8 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.GET, "/health", "/actuator/health", "/actuator/health/**").permitAll();
                     auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     auth.requestMatchers(HttpMethod.POST, "/auth/otp/request", "/auth/otp/verify", "/auth/firebase/verify", "/auth/token/refresh", "/auth/refresh", "/auth/logout").permitAll();
-                    auth.requestMatchers(HttpMethod.POST, "/payments/gateway/webhooks/easebuzz").permitAll();
-                    auth.requestMatchers("/payments/gateway/callback/easebuzz/**").permitAll();
+                    auth.requestMatchers(HttpMethod.POST, "/auth/invitations/verify", "/webhooks/whatsapp").permitAll();
+                    auth.requestMatchers(HttpMethod.GET, "/webhooks/whatsapp").permitAll();
                     if (isDevOtpRetrievalPermitted()) {
                         auth.requestMatchers(HttpMethod.GET, "/dev/auth/otp").permitAll();
                     }

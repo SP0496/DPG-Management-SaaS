@@ -35,6 +35,8 @@ android {
         versionCode 1
         versionName "1.0.0"
 
+        buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
+
         // Build only for the connected ARM64 Android device
         ndk {
             abiFilters 'arm64-v8a'
@@ -48,6 +50,20 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // Release upload key must be provided via Gradle properties or environment variables.
+        // Never commit keystores or passwords, and never fall back to signingConfigs.debug.
+        def uploadStoreFile = findProperty('GS_UPLOAD_STORE_FILE') ?: System.getenv('GS_UPLOAD_STORE_FILE')
+        def uploadStorePassword = findProperty('GS_UPLOAD_STORE_PASSWORD') ?: System.getenv('GS_UPLOAD_STORE_PASSWORD')
+        def uploadKeyAlias = findProperty('GS_UPLOAD_KEY_ALIAS') ?: System.getenv('GS_UPLOAD_KEY_ALIAS')
+        def uploadKeyPassword = findProperty('GS_UPLOAD_KEY_PASSWORD') ?: System.getenv('GS_UPLOAD_KEY_PASSWORD')
+        if (uploadStoreFile && uploadStorePassword && uploadKeyAlias && uploadKeyPassword) {
+            release {
+                storeFile file(uploadStoreFile)
+                storePassword uploadStorePassword
+                keyAlias uploadKeyAlias
+                keyPassword uploadKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -55,7 +71,9 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            signingConfig signingConfigs.debug
+            if (signingConfigs.findByName('release') != null) {
+                signingConfig signingConfigs.release
+            }
             shrinkResources (findProperty('android.enableShrinkResourcesInReleaseBuilds')?.toBoolean() ?: false)
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
@@ -96,13 +114,13 @@ dependencies {
     def isWebpAnimatedEnabled = (findProperty('expo.webp.animated') ?: "") == "true"
 
     if (isGifEnabled) {
-        implementation("com.facebook.fresco:animated-gif:${reactAndroidLibs.versions.fresco.get()}")
+        implementation("com.facebook.fresco:animated-gif:${expoLibs.versions.fresco.get()}")
     }
 
     if (isWebpEnabled) {
-        implementation("com.facebook.fresco:webpsupport:${reactAndroidLibs.versions.fresco.get()}")
+        implementation("com.facebook.fresco:webpsupport:${expoLibs.versions.fresco.get()}")
         if (isWebpAnimatedEnabled) {
-            implementation("com.facebook.fresco:animated-webp:${reactAndroidLibs.versions.fresco.get()}")
+            implementation("com.facebook.fresco:animated-webp:${expoLibs.versions.fresco.get()}")
         }
     }
 
@@ -114,3 +132,39 @@ dependencies {
 }
 
 apply plugin: 'com.google.gms.google-services'
+
+// Fail-fast guard for Release builds only (debug/local development stays unaffected).
+tasks.register('verifyReleaseSecurityConfig') {
+    doLast {
+        if (android.signingConfigs.findByName('release') == null) {
+            throw new GradleException(
+                "Release build blocked: missing upload keystore configuration. " +
+                "Provide GS_UPLOAD_STORE_FILE, GS_UPLOAD_STORE_PASSWORD, GS_UPLOAD_KEY_ALIAS, " +
+                "and GS_UPLOAD_KEY_PASSWORD via environment variables or untracked Gradle properties. " +
+                "Debug signing fallback is disabled."
+            )
+        }
+        def rawApiUrl = (System.getenv('EXPO_PUBLIC_API_BASE_URL') ?: findProperty('EXPO_PUBLIC_API_BASE_URL') ?: '').toString().trim()
+        if (!rawApiUrl) {
+            throw new GradleException(
+                "Release build blocked: EXPO_PUBLIC_API_BASE_URL is missing. " +
+                "Provide an HTTPS production API URL."
+            )
+        }
+        if (!rawApiUrl.toLowerCase(Locale.ROOT).startsWith('https://')) {
+            throw new GradleException(
+                "Release build blocked: EXPO_PUBLIC_API_BASE_URL must use https:// in release builds (got non-HTTPS scheme)."
+            )
+        }
+        def lowerUrl = rawApiUrl.toLowerCase(Locale.ROOT)
+        if (lowerUrl.contains('localhost') || lowerUrl.contains('127.0.0.1') || lowerUrl.contains('10.0.2.2') || lowerUrl.contains('[::1]')) {
+            throw new GradleException(
+                "Release build blocked: EXPO_PUBLIC_API_BASE_URL cannot point to localhost or a loopback address in release builds."
+            )
+        }
+    }
+}
+
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    dependsOn 'verifyReleaseSecurityConfig'
+}

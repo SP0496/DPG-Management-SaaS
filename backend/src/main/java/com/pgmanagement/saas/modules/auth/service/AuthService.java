@@ -65,7 +65,7 @@ public class AuthService {
                 .build();
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ResidentInvitationService.InvalidInvitation.class)
     public AuthResponse verifyBackendOtpLogin(OtpVerifyDto request) {
         String normalizedPhone;
         try {
@@ -122,7 +122,7 @@ public class AuthService {
         return issueTokens(user, isNewUser);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ResidentInvitationService.InvalidInvitation.class)
     public AuthResponse verifyFirebaseLogin(FirebaseLoginRequest request) {
         FirebaseTokenDetails verifiedToken = firebaseTokenVerifier.verifyIdToken(request.getFirebaseIdToken());
         if (verifiedToken.phoneNumber() == null || verifiedToken.phoneNumber().isBlank()) {
@@ -264,7 +264,7 @@ public class AuthService {
     }
 
     private void authorizeExistingLogin(User user, String verifiedPhone, String inviteCode) {
-        if (inviteCode != null && !inviteCode.isBlank() && !user.getPhone().equals(verifiedPhone)) {
+        if (!PhoneNumberUtils.normalizeIndianE164(user.getPhone()).equals(verifiedPhone)) {
             throw new ForbiddenException("Invitation mobile number does not match the verified phone");
         }
         if (user.getRole() == Role.RESIDENT) {

@@ -1,0 +1,231 @@
+﻿--------- beginning of main
+12-14 01:33:17.625 I/management.saas(12342): Using CollectorTypeCMC GC.
+12-14 01:33:17.630 D/nativeloader(12342): Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-14 01:33:17.643 D/CompatChangeReporter(12342): Compat change id reported: 242716250; UID 10350; state: ENABLED
+12-14 01:33:17.656 D/nativeloader(12342): Configuring clns-9 for other apk /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk. target_sdk_version=34, uses_libraries=, library_path=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/lib/arm64:/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/com.pgmanagement.saas
+12-14 01:33:17.662 V/GraphicsEnvironment(12342): Currently set values for:
+12-14 01:33:17.662 V/GraphicsEnvironment(12342):   angle_gl_driver_selection_pkgs=[]
+12-14 01:33:17.662 V/GraphicsEnvironment(12342):   angle_gl_driver_selection_values=[]
+12-14 01:33:17.662 V/GraphicsEnvironment(12342): com.pgmanagement.saas is not listed in per-application setting
+12-14 01:33:17.662 V/GraphicsEnvironment(12342): ANGLE allowlist from config: 
+12-14 01:33:17.662 V/GraphicsEnvironment(12342): com.pgmanagement.saas is not listed in ANGLE allowlist or settings, returning default
+12-14 01:33:17.662 V/GraphicsEnvironment(12342): Neither updatable production driver nor prerelease driver is supported.
+12-14 01:33:17.672 I/FirebaseApp(12342): Device unlocked: initializing all Firebase APIs for app [DEFAULT]
+12-14 01:33:17.673 I/FirebaseInitProvider(12342): FirebaseApp initialization successful
+12-14 01:33:17.673 D/ReactNativeFirebaseApp(12342): received application context.
+12-14 01:33:17.677 W/SoLoader(12342): Initializing SoLoader: 0
+12-14 01:33:17.677 W/SoLoader(12342): Recording new base apk path: /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk
+12-14 01:33:17.677 W/SoLoader(12342): Previously recorded 0 base apk paths.
+12-14 01:33:17.678 I/SoLoader(12342): Preparing SO source: DirectorySoSource[root = /vendor/lib64 flags = 2]
+12-14 01:33:17.678 I/SoLoader(12342): Preparing SO source: DirectorySoSource[root = /system/lib64 flags = 2]
+12-14 01:33:17.678 I/SoLoader(12342): Preparing SO source: DirectApkSoSource[root = [/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a]]
+12-14 01:33:17.680 I/SoLoader(12342): Preparing SO source: ApplicationSoSource[DirectorySoSource[root = /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/lib/arm64 flags = 0]]
+12-14 01:33:17.680 I/SoLoader(12342): init finish: 4 SO sources prepared
+12-14 01:33:17.680 W/SoLoader(12342): SoLoader initialized: 8
+12-14 01:33:17.685 D/nativeloader(12342): Load /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a/libc++_shared.so using class loader ns clns-9 (caller=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!classes2.dex): ok
+12-14 01:33:17.688 D/nativeloader(12342): Load /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a/libjsi.so using class loader ns clns-9 (caller=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!classes2.dex): ok
+12-14 01:33:17.690 D/nativeloader(12342): Load /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a/libfbjni.so using class loader ns clns-9 (caller=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!classes2.dex): ok
+12-14 01:33:17.694 D/nativeloader(12342): Load /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a/libreactnative.so using class loader ns clns-9 (caller=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!classes2.dex): ok
+12-14 01:33:17.695 D/jni_lib_merge(12342): Entering merged library JNI_OnLoad.
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing 12 pre-merged libs (including stub)
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register libfabricjni_so.  onload_func: 0x6c613ab984
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register libmapbufferjni_so.  onload_func: 0x6c613f6c6c
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register libreact_devsupportjni_so.  onload_func: 0x6c6146e3d0
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register libreact_featureflagsjni_so.  onload_func: 0x6c61475530
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register libreact_newarchdefaults_so.  onload_func: 0x6c61498804
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register libreactnativeblob_so.  onload_func: 0x6c6152093c
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register libreactnativejni_so.  onload_func: 0x6c6153f284
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register librninstance_so.  onload_func: 0x6c615593a8
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register libturbomodulejsijni_so.  onload_func: 0x6c615b8578
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register libuimanagerjni_so.  onload_func: 0x6c615bfdf0
+12-14 01:33:17.695 D/jni_lib_merge(12342): Preparing to register libyoga_so.  onload_func: 0x6c615c50a0
+12-14 01:33:17.695 D/jni_lib_merge(12342): About to register 11 actual methods.
+12-14 01:33:17.700 D/nativeloader(12342): Load /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a/libreact_codegen_rnscreens.so using class loader ns clns-9 (caller=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!classes2.dex): ok
+12-14 01:33:17.700 D/jni_lib_merge(12342): Entering merged library JNI_OnLoad.
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing 12 pre-merged libs (including stub)
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register libfabricjni_so.  onload_func: 0x6c613ab984
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register libmapbufferjni_so.  onload_func: 0x6c613f6c6c
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register libreact_devsupportjni_so.  onload_func: 0x6c6146e3d0
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register libreact_featureflagsjni_so.  onload_func: 0x6c61475530
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register libreact_newarchdefaults_so.  onload_func: 0x6c61498804
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register libreactnativeblob_so.  onload_func: 0x6c6152093c
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register libreactnativejni_so.  onload_func: 0x6c6153f284
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register librninstance_so.  onload_func: 0x6c615593a8
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register libturbomodulejsijni_so.  onload_func: 0x6c615b8578
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register libuimanagerjni_so.  onload_func: 0x6c615bfdf0
+12-14 01:33:17.700 D/jni_lib_merge(12342): Preparing to register libyoga_so.  onload_func: 0x6c615c50a0
+12-14 01:33:17.700 D/jni_lib_merge(12342): About to register 11 actual methods.
+12-14 01:33:17.703 D/nativeloader(12342): Load /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a/libreact_codegen_rnsvg.so using class loader ns clns-9 (caller=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!classes2.dex): ok
+12-14 01:33:17.703 D/jni_lib_merge(12342): Entering merged library JNI_OnLoad.
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing 12 pre-merged libs (including stub)
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register libfabricjni_so.  onload_func: 0x6c613ab984
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register libmapbufferjni_so.  onload_func: 0x6c613f6c6c
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register libreact_devsupportjni_so.  onload_func: 0x6c6146e3d0
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register libreact_featureflagsjni_so.  onload_func: 0x6c61475530
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register libreact_newarchdefaults_so.  onload_func: 0x6c61498804
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register libreactnativeblob_so.  onload_func: 0x6c6152093c
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register libreactnativejni_so.  onload_func: 0x6c6153f284
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register librninstance_so.  onload_func: 0x6c615593a8
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register libturbomodulejsijni_so.  onload_func: 0x6c615b8578
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register libuimanagerjni_so.  onload_func: 0x6c615bfdf0
+12-14 01:33:17.703 D/jni_lib_merge(12342): Preparing to register libyoga_so.  onload_func: 0x6c615c50a0
+12-14 01:33:17.703 D/jni_lib_merge(12342): About to register 11 actual methods.
+12-14 01:33:17.705 D/nativeloader(12342): Load /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a/libreact_codegen_safeareacontext.so using class loader ns clns-9 (caller=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!classes2.dex): ok
+12-14 01:33:17.708 D/nativeloader(12342): Load /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a/libappmodules.so using class loader ns clns-9 (caller=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!classes2.dex): ok
+12-14 01:33:17.709 I/Typeface(12342): updateThemeFont new=Rookery-Regular;old=sans-serif;new=Rookery-Stacked;old=
+--------- beginning of system
+12-14 01:33:17.711 I/DisplayManager(12342): Choreographer implicitly registered for the refresh rate.
+12-14 01:33:17.711 D/vulkan  (12342): searching for layers in '/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/lib/arm64'
+12-14 01:33:17.711 D/vulkan  (12342): searching for layers in '/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a'
+12-14 01:33:17.714 D/AppCompatDelegate(12342): Checking for metadata for AppLocalesMetadataHolderService : Service not found
+12-14 01:33:17.716 E/ashmem  (12342): Pinning is deprecated since Android Q. Please use trim or other methods.
+12-14 01:33:17.720 I/AdrenoVK-0(12342): ===== BEGIN DUMP OF OVERRIDDEN SETTINGS =====
+12-14 01:33:17.720 I/AdrenoVK-0(12342): ===== END DUMP OF OVERRIDDEN SETTINGS =====
+12-14 01:33:17.721 D/qdgralloc(12342): Fetching IMapper5 from QtiMapper5
+12-14 01:33:17.724 W/unknown:BridgelessReact(12342): ReactHost{0}.startSurface(surfaceId = 0): Schedule
+12-14 01:33:17.724 W/unknown:BridgelessReact(12342): ReactHost{0}.attachSurface(surfaceId = 0)
+12-14 01:33:17.724 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateReactInstanceTask()
+12-14 01:33:17.724 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateReactInstanceTask(): Start
+12-14 01:33:17.725 W/unknown:BridgelessReact(12342): ReactHost{0}.getJSBundleLoader()
+12-14 01:33:17.725 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateReactContext(): Creating BridgelessReactContext
+12-14 01:33:17.725 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateReactInstanceTask(): Creating ReactInstance
+12-14 01:33:17.726 D/DesktopModeFlags(12342): Toggle override initialized to: OVERRIDE_UNSET
+12-14 01:33:17.728 I/SnapAlloc(12342): Graphics lib is available
+12-14 01:33:17.732 D/JavaScriptCore.Version(12342): 250231.0.0
+12-14 01:33:17.732 D/nativeloader(12342): Load /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a/libjsc.so using class loader ns clns-9 (caller=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!classes2.dex): ok
+12-14 01:33:17.734 D/nativeloader(12342): Load /data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!/lib/arm64-v8a/libjsctooling.so using class loader ns clns-9 (caller=/data/app/~~cobowZ0dGwRRuuc8AOUapQ==/com.pgmanagement.saas-n3xz5k8PTTnRtfWRoQ7nwA==/base.apk!classes2.dex): ok
+12-14 01:33:17.734 D/jni_lib_merge(12342): Entering merged library JNI_OnLoad.
+12-14 01:33:17.734 D/jni_lib_merge(12342): Preparing 3 pre-merged libs (including stub)
+12-14 01:33:17.734 D/jni_lib_merge(12342): Preparing to register libjscinstance_so.  onload_func: 0x6c616a89d8
+12-14 01:33:17.734 D/jni_lib_merge(12342): Preparing to register libjscexecutor_so.  onload_func: 0x6c616b07a4
+12-14 01:33:17.734 D/jni_lib_merge(12342): About to register 2 actual methods.
+12-14 01:33:17.734 W/unknown:BridgelessReact(12342): ReactHost{0}.onHostResume(activity)
+12-14 01:33:17.734 W/unknown:BridgelessReact(12342): ReactContext.onHostResume()
+12-14 01:33:17.735 I/Adreno-UNKNOWN(12342): Using previously loaded IMapper library.
+12-14 01:33:17.736 I/AdrenoVK-0(12342): QUALCOMM build          : 872f59e26d, Ie5bf9dba40
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Build Date              : 09/01/25
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Shader Compiler Version : E031.47.18.42
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Local Branch            : 
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Remote Branch           : refs/tags/AU_LINUX_ANDROID_LA.VENDOR.15.4.1.11.00.00.1186.254
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Remote Branch           : NONE
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Reconstruct Branch      : NOTHING
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Build Config            : S P 18.0.0 AArch64
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Driver Path             : /vendor/lib64/hw/vulkan.adreno.so
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Driver Version          : 0800.55
+12-14 01:33:17.736 I/AdrenoVK-0(12342): PFP                     : 0x01710181
+12-14 01:33:17.736 I/AdrenoVK-0(12342): ME                      : 0x00000000
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Application Name    : android framework
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Process Name        : com.pgmanagement.saas
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Application Version : 0x00000000
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Engine Name         : android framework
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Engine Version      : 0x00000000
+12-14 01:33:17.736 I/AdrenoVK-0(12342): Api Version         : 0x00401000
+12-14 01:33:17.739 I/HWUI    (12342): setGrContext nullptr-->validptr
+12-14 01:33:17.742 W/HWUI    (12342): Unknown dataspace 0
+12-14 01:33:17.786 D/InsetsController(12342): hide(ime(), fromIme=false)
+12-14 01:33:17.786 I/ImeTracker(12342): com.pgmanagement.saas:98256cf9: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-14 01:33:17.811 I/ExpoModulesCore(12342): Γ£à AppContext was initialized
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderColor'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderStyle'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderEndColor'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderTopColor'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderLeftColor'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderBlockColor'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderRightColor'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderStartColor'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderBottomColor'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderEndEndRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderTopEndRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderBlockEndColor'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderTopLeftRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderEndStartRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderStartEndRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderTopRightRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderTopStartRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderBlockStartColor'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderBottomEndRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderBottomLeftRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderStartStartRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderBottomRightRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.814 W/ReactNativeJNI(12342): Component property map contains multiple entries for 'borderBottomStartRadius'. Ensure all calls to convertRawProp use a consistent prefix, name and suffix.
+12-14 01:33:17.831 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateReactInstanceTask(): Loading JS Bundle
+12-14 01:33:17.842 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateReactInstanceTask(): Calling DevSupportManagerBase.onNewReactContextCreated(reactContext)
+12-14 01:33:17.842 W/unknown:BridgelessReact(12342): ReactContext.onHostResume()
+12-14 01:33:17.842 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateReactInstanceTask(): Executing ReactInstanceEventListeners
+12-14 01:33:17.842 W/unknown:BridgelessReact(12342): ReactHost{0}.startSurface(surfaceId = 0): Execute
+12-14 01:33:17.854 W/unknown:BridgelessReact(12342): ReactHost{0}.handleHostException(message = "EarlyJsError: Unexpected token '?', stack:
+12-14 01:33:17.854 W/unknown:BridgelessReact(12342): ")
+12-14 01:33:17.855 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask()
+12-14 01:33:17.855 W/unknown:BridgelessReact(12342): ReactHost{0}.raiseSoftException(getOrCreateDestroyTask()): handleHostException(message = "EarlyJsError: Unexpected token '?', stack:
+12-14 01:33:17.855 W/unknown:BridgelessReact(12342): ")
+12-14 01:33:17.855 E/unknown:ReactHost(12342): Unhandled SoftException
+12-14 01:33:17.855 E/unknown:ReactHost(12342): com.facebook.react.bridge.ReactNoCrashSoftException: raiseSoftException(getOrCreateDestroyTask()): handleHostException(message = "EarlyJsError: Unexpected token '?', stack:
+12-14 01:33:17.855 E/unknown:ReactHost(12342): ")
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactHostImpl.raiseSoftException(ReactHostImpl.java:942)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactHostImpl.getOrCreateDestroyTask(ReactHostImpl.java:1575)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactHostImpl.lambda$destroy$7(ReactHostImpl.java:541)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactHostImpl.$r8$lambda$uso21_D6dCZdcf-JomVD56kdG4c(Unknown Source:0)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactHostImpl$$ExternalSyntheticLambda37.call(D8$$SyntheticClass:0)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.internal.bolts.Task$2.run(Task.java:240)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1154)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:652)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at java.lang.Thread.run(Thread.java:1563)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): Caused by: com.facebook.react.common.JavascriptException: EarlyJsError: Unexpected token '?', stack:
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.modules.core.ExceptionsManagerModule.reportException(ExceptionsManagerModule.kt:52)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactInstance$ReactJsExceptionHandlerImpl.reportJsException(ReactInstance.java:336)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.jni.NativeRunnable.run(Native Method)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at android.os.Handler.handleCallback(Handler.java:1037)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at android.os.Handler.dispatchMessage(Handler.java:108)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.bridge.queue.MessageQueueThreadHandler.dispatchMessage(MessageQueueThreadHandler.java:27)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at android.os.Looper.loopOnce(Looper.java:304)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at android.os.Looper.loop(Looper.java:430)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.bridge.queue.MessageQueueThreadImpl.lambda$startNewBackgroundThread$2(MessageQueueThreadImpl.java:217)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	at com.facebook.react.bridge.queue.MessageQueueThreadImpl$$ExternalSyntheticLambda1.run(D8$$SyntheticClass:0)
+12-14 01:33:17.855 E/unknown:ReactHost(12342): 	... 1 more
+12-14 01:33:17.855 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Starting React Native destruction
+12-14 01:33:17.855 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Move ReactHost to onHostDestroy()
+12-14 01:33:17.855 W/unknown:BridgelessReact(12342): ReactContext.onHostPause()
+12-14 01:33:17.855 W/unknown:BridgelessReact(12342): ReactContext.onHostDestroy()
+12-14 01:33:17.855 W/unknown:BridgelessReact(12342): ReactHost{0}.handleHostException(message = "SurfaceRegistryBinding::startSurface failed. Global was not installed.")
+12-14 01:33:17.856 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask()
+12-14 01:33:17.856 W/unknown:BridgelessReact(12342): ReactHost{0}.raiseSoftException(getOrCreateDestroyTask()): handleHostException(message = "SurfaceRegistryBinding::startSurface failed. Global was not installed.")
+12-14 01:33:17.856 E/unknown:ReactHost(12342): Unhandled SoftException
+12-14 01:33:17.856 E/unknown:ReactHost(12342): com.facebook.react.bridge.ReactNoCrashSoftException: raiseSoftException(getOrCreateDestroyTask()): handleHostException(message = "SurfaceRegistryBinding::startSurface failed. Global was not installed.")
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactHostImpl.raiseSoftException(ReactHostImpl.java:942)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactHostImpl.getOrCreateDestroyTask(ReactHostImpl.java:1575)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactHostImpl.lambda$destroy$7(ReactHostImpl.java:541)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactHostImpl.$r8$lambda$uso21_D6dCZdcf-JomVD56kdG4c(Unknown Source:0)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.ReactHostImpl$$ExternalSyntheticLambda37.call(D8$$SyntheticClass:0)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at com.facebook.react.runtime.internal.bolts.Task$2.run(Task.java:240)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1154)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:652)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at java.lang.Thread.run(Thread.java:1563)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): Caused by: java.lang.RuntimeException: SurfaceRegistryBinding::startSurface failed. Global was not installed.
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at com.facebook.jni.NativeRunnable.run(Native Method)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at android.os.Handler.handleCallback(Handler.java:1037)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at android.os.Handler.dispatchMessage(Handler.java:108)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at com.facebook.react.bridge.queue.MessageQueueThreadHandler.dispatchMessage(MessageQueueThreadHandler.java:27)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at android.os.Looper.loopOnce(Looper.java:304)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at android.os.Looper.loop(Looper.java:430)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at com.facebook.react.bridge.queue.MessageQueueThreadImpl.lambda$startNewBackgroundThread$2(MessageQueueThreadImpl.java:217)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	at com.facebook.react.bridge.queue.MessageQueueThreadImpl$$ExternalSyntheticLambda1.run(D8$$SyntheticClass:0)
+12-14 01:33:17.856 E/unknown:ReactHost(12342): 	... 1 more
+12-14 01:33:17.858 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Stopping all React Native surfaces
+12-14 01:33:17.858 E/unknown:SurfaceMountingManager(12342): Stopping surface [11]
+12-14 01:33:17.858 E/unknown:SurfaceMountingManager(12342): Surface [11] was stopped on SurfaceMountingManager.
+12-14 01:33:17.874 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Destroying MemoryPressureRouter
+12-14 01:33:17.874 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Resetting ReactContext ref
+12-14 01:33:17.874 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Destroying ReactContext
+12-14 01:33:17.875 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Resetting ReactInstance ptr
+12-14 01:33:17.875 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Destroying ReactInstance
+12-14 01:33:17.875 E/unknown:ReactNative(12342): Tried to remove non-existent frame callback
+12-14 01:33:17.875 W/ReactNativeJNI(12342): Scheduler::~Scheduler() was called (address: 0xb400006e18a7f7d0).
+12-14 01:33:17.876 W/ReactNativeJNI(12342): UIManagerBinding::~UIManagerBinding() was called (address: 0xb400006e18a86de8).
+12-14 01:33:17.876 W/ReactNativeJNI(12342): UIManager::~UIManager() was called (address: 0xb400006e38a720d0).
+12-14 01:33:17.877 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Resetting createReactInstance task ref
+12-14 01:33:17.877 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Resetting start task ref
+12-14 01:33:17.877 W/unknown:BridgelessReact(12342): ReactHost{0}.getOrCreateDestroyTask(): Resetting destroy task ref
+12-14 01:33:22.801 D/ProfileInstaller(12342): Installing profile for com.pgmanagement.saas
+12-14 01:33:41.411 W/management.saas(12342): userfaultfd: MOVE ioctl seems unsupported: Connection timed out

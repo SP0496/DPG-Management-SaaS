@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS } from '../theme/colors';
+import { COLORS, PALETTE } from '../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
 
 interface ErrorBannerProps {
@@ -41,9 +41,9 @@ export const ErrorBanner: React.FC<ErrorBannerProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: COLORS.tangerineTint,
-    borderWidth: 1.5,
-    borderColor: COLORS.tangerine,
+    backgroundColor: PALETTE.errorSurface,
+    borderWidth: 1,
+    borderColor: PALETTE.errorBorder,
     borderRadius: RADII.md,
     padding: SPACING.md,
     gap: SPACING.sm,

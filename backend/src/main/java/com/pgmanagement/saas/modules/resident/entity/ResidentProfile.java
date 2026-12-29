@@ -55,4 +55,15 @@ public class ResidentProfile extends BaseAuditEntity {
     @Builder.Default
     @Column(name = "kyc_verified", nullable = false)
     private boolean kycVerified = false;
+
+    @Column(name = "kyc_rejection_reason", length = 250)
+    private String kycRejectionReason;
+
+    public enum KycStatus { NOT_SUBMITTED, PENDING, VERIFIED, REJECTED }
+
+    public KycStatus getKycStatus() {
+        if (kycVerified) return KycStatus.VERIFIED;
+        if (kycRejectionReason != null) return KycStatus.REJECTED;
+        return idProofType == null || idProofLast4 == null ? KycStatus.NOT_SUBMITTED : KycStatus.PENDING;
+    }
 }

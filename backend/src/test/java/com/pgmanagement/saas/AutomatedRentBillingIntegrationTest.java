@@ -13,7 +13,6 @@ import com.pgmanagement.saas.modules.invoice.service.RentAutomationService;
 import com.pgmanagement.saas.modules.payment.entity.GatewayPaymentMethod;
 import com.pgmanagement.saas.modules.payment.entity.GatewayPaymentStatus;
 import com.pgmanagement.saas.modules.payment.entity.PaymentOrder;
-import com.pgmanagement.saas.modules.payment.gateway.EasebuzzHttpClient;
 import com.pgmanagement.saas.modules.payment.repository.PaymentOrderRepository;
 import com.pgmanagement.saas.shared.util.MoneyUtils;
 import org.junit.jupiter.api.Test;
@@ -72,8 +71,6 @@ class AutomatedRentBillingIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private BillingJobRunRepository billingJobRunRepository;
 
-    @MockBean
-    private EasebuzzHttpClient easebuzzHttpClient;
 
     @Test
     void automatedBookingBillingStartupCatchUpProrationCheckoutAndOverdueLateFeeSafeGuards() throws Exception {
@@ -89,7 +86,7 @@ class AutomatedRentBillingIntegrationTest extends AbstractIntegrationTest {
         JsonNode res2 = onboardResident(owner1, "+919866000002", "Arjun Auto");
 
         LocalDate today = LocalDate.now(INDIA_ZONE);
-        LocalDate midMonthCheckIn = today.withDayOfMonth(Math.min(10, today.lengthOfMonth()));
+        LocalDate midMonthCheckIn = today.withDayOfMonth(Math.min(10, today.getDayOfMonth()));
 
         // 1. Booking creation immediately generates prorated first-month rent obligation
         String booking1Id = createBooking(owner1, res1.path("userId").asText(), bed1Id, 9500, midMonthCheckIn);
@@ -107,29 +104,19 @@ class AutomatedRentBillingIntegrationTest extends AbstractIntegrationTest {
         }
 
         // 2. Startup / Daily catch-up re-run is idempotent and creates zero duplicates
-        BillingJobRun catchUpRun = rentAutomationService.runAutomatedBillingCycle("STARTUP", today);
+        // Run before the grace period expires so the pending order precedes the first overdue transition.
+        BillingJobRun catchUpRun = rentAutomationService.runAutomatedBillingCycle("STARTUP", midMonthCheckIn);
         assertEquals(0, catchUpRun.getCreatedCount());
         assertTrue(catchUpRun.getSkippedCount() >= 1);
         assertFalse(billingJobRunRepository.findTop20ByOrderByStartedAtDesc().isEmpty());
 
-        // Defer amount changes until Easebuzz confirms the checkout expired.
-        AuthSession res1Session = authenticateEstablishedResident("uid-preethi-auto", "+919866000001", null);
-        when(easebuzzHttpClient.postForm(contains("/payment/initiateLink"), anyMap()))
-                .thenReturn("{\"status\":1,\"data\":\"EBZ_TEST_LATEFEE\"}");
-
-        MvcResult orderRes = mockMvc.perform(post("/payments/gateway/orders")
-                        .header("Authorization", "Bearer " + res1Session.accessToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "invoiceId", firstInv.getId().toString(),
-                                "paymentMethod", "UPI",
-                                "idempotencyKey", "idem-stale-latefee-1"
-                        ))))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.status", is("PENDING")))
-                .andReturn();
-        String staleOrderId = extractData(orderRes).path("id").asText();
-
+        // A preserved unresolved checkout still protects its invoice from a late fee.
+        PaymentOrder legacy = paymentOrderRepository.save(PaymentOrder.builder()
+                .ownerId(firstInv.getOwnerId()).residentId(firstInv.getResidentId())
+                .invoiceId(firstInv.getId()).bookingId(firstInv.getBookingId()).propertyId(firstInv.getPropertyId())
+                .selectedMethod(GatewayPaymentMethod.UPI).provider("HISTORICAL")
+                .merchantTxnId("past-order").idempotencyKey("legacy-1")
+                .amountPaise(firstInv.getTotalAmountPaise()).status(GatewayPaymentStatus.PENDING).build());
         long prePenaltyTotalPaise = firstInv.getTotalAmountPaise();
         LocalDate pastGraceDate = firstInv.getDueDate().plusDays(10);
         RentAutomationService.OverdueEvaluationResult overdueRes =
@@ -138,15 +125,9 @@ class AutomatedRentBillingIntegrationTest extends AbstractIntegrationTest {
         assertEquals(0, overdueRes.lateFeeCount());
         assertEquals(prePenaltyTotalPaise, invoiceRepository.findById(firstInv.getId()).orElseThrow().getTotalAmountPaise());
 
-        String staleTxnId = extractData(orderRes).path("merchantTxnId").asText();
-        when(easebuzzHttpClient.postForm(contains("/transaction/v2.1/retrieve"), anyMap()))
-                .thenReturn(objectMapper.writeValueAsString(Map.of("status", true, "msg", new Object[]{
-                        Map.of("txnid", staleTxnId, "status", "expired")
-                })));
-        mockMvc.perform(get("/payments/gateway/orders/" + staleOrderId + "?sync=true")
-                        .header("Authorization", "Bearer " + res1Session.accessToken()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status", is("CANCELLED")));
+        legacy.setStatus(GatewayPaymentStatus.CANCELLED);
+        legacy.setProviderClosed(true);
+        paymentOrderRepository.saveAndFlush(legacy);
         assertTrue(rentAutomationService.evaluateOverdueAndLateFees(pastGraceDate).lateFeeCount() >= 1);
 
         RentInvoice updatedOverdue = invoiceRepository.findById(firstInv.getId()).orElseThrow();
@@ -155,9 +136,8 @@ class AutomatedRentBillingIntegrationTest extends AbstractIntegrationTest {
         assertEquals(prePenaltyTotalPaise + 30_000L, updatedOverdue.getTotalAmountPaise());
         assertNotNull(updatedOverdue.getLateFeeAppliedAt());
 
-        PaymentOrder cancelledStale = paymentOrderRepository.findById(UUID.fromString(staleOrderId)).orElseThrow();
+        PaymentOrder cancelledStale = paymentOrderRepository.findById(legacy.getId()).orElseThrow();
         assertEquals(GatewayPaymentStatus.CANCELLED, cancelledStale.getStatus());
-
         // Re-evaluating overdue never double-applies late fee
         RentAutomationService.OverdueEvaluationResult secondOverdueRun =
                 rentAutomationService.evaluateOverdueAndLateFees(pastGraceDate.plusDays(3));
@@ -194,7 +174,7 @@ class AutomatedRentBillingIntegrationTest extends AbstractIntegrationTest {
         assertFalse(res2InitialInv.isProrated());
         long res2InitialTotalPaise = res2InitialInv.getTotalAmountPaise();
 
-        LocalDate midCheckOutDate = monthStart.plusDays(Math.min(14, today.lengthOfMonth() - 1));
+        LocalDate midCheckOutDate = monthStart.plusDays(Math.min(14, today.getDayOfMonth() - 1));
         mockMvc.perform(patch("/bookings/" + booking2Id + "/checkout")
                         .header("Authorization", "Bearer " + owner1.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)

@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
+@lombok.ToString(onlyExplicitlyIncluded = true)
 public class FirebaseLoginRequest {
 
     @NotBlank(message = "Firebase ID token is required")

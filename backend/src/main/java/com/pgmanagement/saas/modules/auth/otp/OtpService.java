@@ -3,6 +3,7 @@ package com.pgmanagement.saas.modules.auth.otp;
 import com.pgmanagement.saas.modules.auth.sms.SmsProperties;
 import com.pgmanagement.saas.modules.auth.sms.SmsProvider;
 import com.pgmanagement.saas.shared.exception.BadRequestException;
+import com.pgmanagement.saas.shared.exception.ServiceUnavailableException;
 import com.pgmanagement.saas.shared.util.PhoneNumberUtils;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,9 @@ public class OtpService {
     }
 
     public OtpRequestResult requestOtp(String rawPhone) {
+        if ("disabled".equals(smsProvider.getProviderName())) {
+            throw new ServiceUnavailableException("SMS authentication is not configured");
+        }
         String normalizedPhone = PhoneNumberUtils.normalizeIndianE164(rawPhone);
 
         if (otpStorage.isHourlyLimitExceeded(normalizedPhone, smsProperties.getHourlyPhoneLimit())) {
@@ -94,6 +98,9 @@ public class OtpService {
     }
 
     public void verifyOtp(String rawPhone, String rawOtp, String optionalChallengeId) {
+        if ("disabled".equals(smsProvider.getProviderName())) {
+            throw new ServiceUnavailableException("SMS authentication is not configured");
+        }
         String normalizedPhone = PhoneNumberUtils.normalizeIndianE164(rawPhone);
 
         if (rawOtp == null || !rawOtp.trim().matches("^\\d{" + smsProperties.getOtpLength() + "}$")) {

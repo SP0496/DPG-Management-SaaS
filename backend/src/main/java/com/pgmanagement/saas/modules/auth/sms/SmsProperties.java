@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @Setter
 public class SmsProperties {
 
-    private String provider = "mock";
+    private String provider = "disabled";
     private String apiKey;
     private String templateName = "STAYLEDGER_OTP";
     private String otpHmacSecret;

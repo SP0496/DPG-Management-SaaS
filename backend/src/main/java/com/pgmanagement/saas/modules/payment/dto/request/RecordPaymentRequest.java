@@ -20,6 +20,7 @@ public class RecordPaymentRequest {
 
     @NotNull(message = "Payment amount is required")
     @DecimalMin(value = "0.01", message = "Payment amount must be positive")
+    @jakarta.validation.constraints.Digits(integer = 10, fraction = 2)
     private BigDecimal amount;
 
     @Size(max = 120, message = "Idempotency key cannot exceed 120 characters")

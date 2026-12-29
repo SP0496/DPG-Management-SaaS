@@ -24,6 +24,8 @@ public class PropertyResponse {
     private String postalCode;
     private String emergencyContact;
     private int defaultBillingDay;
+    private int noticePeriodDays;
+    private int noticeDeadlineDay;
     private int gracePeriodDays;
     private BigDecimal lateFeeAmount;
     private boolean gstEnabled;
@@ -47,6 +49,8 @@ public class PropertyResponse {
                 .postalCode(property.getPostalCode())
                 .emergencyContact(property.getEmergencyContact())
                 .defaultBillingDay(property.getDefaultBillingDay())
+                .noticePeriodDays(property.getNoticePeriodDays())
+                .noticeDeadlineDay(property.getNoticeDeadlineDay())
                 .gracePeriodDays(property.getGracePeriodDays())
                 .lateFeeAmount(property.getLateFeeAmount())
                 .gstEnabled(property.isGstEnabled())

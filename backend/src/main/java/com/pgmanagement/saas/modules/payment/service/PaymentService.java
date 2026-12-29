@@ -27,6 +27,8 @@ import com.pgmanagement.saas.modules.users.repository.UserRepository;
 import com.pgmanagement.saas.shared.dto.PagedResponse;
 import com.pgmanagement.saas.shared.exception.BadRequestException;
 import com.pgmanagement.saas.shared.exception.ResourceNotFoundException;
+import com.pgmanagement.saas.shared.exception.ConflictException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +53,23 @@ public class PaymentService {
             DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm 'IST'").withZone(ZoneId.of("Asia/Kolkata"));
 
     private final PaymentRepository paymentRepository;
+    private final JdbcTemplate sql;
+
+    // Serialize claims across the manual and submission ledgers even for different invoices.
+    public void checkReference(UUID owner, String reference) {
+        sql.queryForList("SELECT id FROM users WHERE id=? FOR UPDATE", owner);
+        String normalized = reference.trim().toUpperCase(Locale.ROOT);
+        if (sql.queryForObject("SELECT COUNT(*) FROM payments WHERE owner_id=? AND UPPER(TRIM(reference_number))=?",
+                Long.class, owner, normalized) > 0
+                || sql.queryForObject("SELECT COUNT(*) FROM payment_submissions WHERE owner_id=? AND normalized_utr=?",
+                Long.class, owner, normalized) > 0
+                || sql.queryForObject("""
+                    SELECT COUNT(*) FROM bookings WHERE owner_id=? AND
+                    (refund_reference=? OR settlement_credit_reference=? OR (joining_rent_paise=0 AND joining_reference=?))
+                    """, Long.class, owner, normalized, normalized, normalized) > 0) {
+            throw new ConflictException("This transaction reference has already been recorded");
+        }
+    }
     private final InvoiceService invoiceService;
     private final InvoiceRepository invoiceRepository;
     private final PropertyService propertyService;
@@ -63,15 +82,31 @@ public class PaymentService {
 
     @Transactional
     public PaymentResponse recordPayment(UUID ownerId, RecordPaymentRequest request) {
+        request.getPaymentMethod().requireDirectMethod();
         invoiceService.lockOwnedInvoice(request.getInvoiceId(), ownerId);
         String idempotencyKey = trimOrNull(request.getIdempotencyKey());
         if (idempotencyKey != null) {
             Optional<Payment> existing = paymentRepository.findByIdempotencyKeyAndOwnerId(idempotencyKey, ownerId);
             if (existing.isPresent()) {
-                return PaymentResponse.from(existing.get());
+                Payment prior = existing.get();
+                if (!prior.getInvoiceId().equals(request.getInvoiceId())
+                        || prior.getAmount().compareTo(request.getAmount()) != 0
+                        || prior.getPaymentMethod() != request.getPaymentMethod()
+                        || !java.util.Objects.equals(prior.getReferenceNumber(), trimOrNull(request.getReferenceNumber()))) {
+                    throw new ConflictException("Payment key already used with different details");
+                }
+                return PaymentResponse.from(prior);
             }
         }
 
+        String reference = trimOrNull(request.getReferenceNumber());
+        if (idempotencyKey == null && reference == null) {
+            throw new BadRequestException("Payment requires a reference or idempotency key");
+        }
+        if (request.getPaymentMethod() != PaymentMethod.CASH && reference == null) {
+            throw new BadRequestException("Enter the verified transaction reference");
+        }
+        if (reference != null) checkReference(ownerId, reference);
         RentInvoice updatedInvoice = invoiceService.applyPayment(request.getInvoiceId(), ownerId, request.getAmount());
 
         Payment payment = Payment.builder()

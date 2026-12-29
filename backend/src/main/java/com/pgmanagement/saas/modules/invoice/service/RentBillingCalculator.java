@@ -49,7 +49,8 @@ public class RentBillingCalculator {
             return BillingCalculation.notBillable();
         }
 
-        LocalDate periodStart = checkIn.isAfter(monthStart) ? checkIn : monthStart;
+        LocalDate billFrom = booking.isIncludeJoiningDay() ? checkIn : checkIn.plusDays(1);
+        LocalDate periodStart = billFrom.isAfter(monthStart) ? billFrom : monthStart;
         LocalDate periodEnd = (checkOut != null && checkOut.isBefore(monthEnd)) ? checkOut : monthEnd;
         if (periodEnd.isBefore(periodStart)) {
             return BillingCalculation.notBillable();

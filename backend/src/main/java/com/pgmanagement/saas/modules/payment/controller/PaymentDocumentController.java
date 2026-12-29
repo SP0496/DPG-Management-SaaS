@@ -48,7 +48,7 @@ public class PaymentDocumentController {
     }
 
     @GetMapping("/by-order/{orderId}")
-    @Operation(summary = "List generated PDF documents for a verified Easebuzz gateway order")
+    @Operation(summary = "List generated PDF documents for a verified historical order")
     public ResponseEntity<ApiResponse<List<PaymentDocumentResponse>>> listForOrder(@PathVariable UUID orderId) {
         List<PaymentDocumentResponse> docs = paymentDocumentService.listDocumentsForGatewayOrder(
                 orderId, TenantContext.currentUserId(), TenantContext.currentRole());

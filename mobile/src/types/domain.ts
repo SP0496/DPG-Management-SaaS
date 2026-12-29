@@ -26,34 +26,6 @@ export type PaymentMethod =
   | 'BANK_TRANSFER'
   | 'CHEQUE';
 
-export type GatewayPaymentMethod = 'UPI' | 'DEBIT_CARD' | 'CREDIT_CARD' | 'NET_BANKING';
-
-export type GatewayPaymentStatus =
-  | 'CREATED'
-  | 'PENDING'
-  | 'PROCESSING'
-  | 'SUCCESS'
-  | 'FAILED'
-  | 'CANCELLED'
-  | 'REFUNDED'
-  | 'PARTIALLY_REFUNDED';
-
-export type GatewaySettlementStatus =
-  | 'PENDING'
-  | 'IN_PROGRESS'
-  | 'SETTLED'
-  | 'FAILED'
-  | 'NOT_APPLICABLE';
-
-export type GatewayKycStatus =
-  | 'NOT_STARTED'
-  | 'PENDING_ONBOARDING'
-  | 'UNDER_REVIEW'
-  | 'APPROVED'
-  | 'REJECTED';
-
-export type RefundStatus = 'INITIATED' | 'PROCESSING' | 'SUCCESS' | 'FAILED';
-
 export type PaymentSubmissionStatus = 'PENDING_VERIFICATION' | 'CONFIRMED' | 'REJECTED';
 
 export type RentRevisionStatus = 'PENDING_RESIDENT_ACCEPTANCE' | 'ACCEPTED' | 'REJECTED';
@@ -81,7 +53,7 @@ export type ComplaintStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
 
 export type AnnouncementPriority = 'NORMAL' | 'IMPORTANT' | 'URGENT';
 
-export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
+export type InvitationStatus = 'CREATED' | 'SENT' | 'PENDING_VERIFICATION' | 'VERIFIED' | 'FAILED' | 'CANCELLED' | 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -150,12 +122,8 @@ export interface OwnerProfile {
   merchantOnboardingStatus?: string;
   settlementAccountMasked?: string | null;
   kycVerified?: boolean;
-  gatewayProvider?: string | null;
-  gatewaySubMerchantId?: string | null;
-  gatewaySplitLabel?: string | null;
-  gatewayKycStatus?: GatewayKycStatus;
-  gatewaySlicesEnabled?: boolean;
-  gatewayOnboardingNotes?: string | null;
+  kycStatus?: 'NOT_SUBMITTED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+  kycRejectionReason?: string | null;
 }
 
 export interface OwnerUpcomingDueItem {
@@ -217,6 +185,7 @@ export interface OwnerDashboardStats {
   occupancyPercentage: number;
   totalResidents: number;
   activeBookings: number;
+  heldDepositsPaise?: number;
   noticeGivenCount: number;
   pendingKycCount: number;
   openComplaintsCount: number;
@@ -257,6 +226,8 @@ export interface PropertyItem {
   defaultBillingDay: number;
   gracePeriodDays: number;
   lateFeeAmount: number;
+  noticePeriodDays?: number;
+  noticeDeadlineDay?: number;
   amenities?: string | null;
   active: boolean;
   createdAt?: string;
@@ -306,6 +277,8 @@ export interface ResidentItem {
   idProofLast4?: string | null;
   occupation?: string | null;
   kycVerified: boolean;
+  kycStatus?: 'NOT_SUBMITTED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+  kycRejectionReason?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -318,7 +291,9 @@ export interface ResidentInvitationItem {
   residentUserId: string;
   residentName?: string | null;
   phone: string;
-  inviteCode?: string | null;
+  deliveryStatus?: string;
+  roomId?: string;
+  bedId?: string;
   status: InvitationStatus;
   expiresAt: string;
   acceptedAt?: string | null;
@@ -334,6 +309,7 @@ export interface BookingItem {
   residentId: string;
   checkInDate: string;
   expectedCheckOutDate?: string | null;
+  noticeApproved?: boolean;
   actualCheckOutDate?: string | null;
   agreedMonthlyRent: number;
   securityDepositAmount: number;
@@ -407,6 +383,7 @@ export interface ComplaintItem {
   priority: ComplaintPriority;
   status: ComplaintStatus;
   resolutionNotes?: string | null;
+  updatedAt?: string | null;
   resolvedAt?: string | null;
   createdAt: string;
 }
@@ -490,123 +467,6 @@ export interface PaymentReceiptData {
   paidAt: string;
 }
 
-export interface GatewayPaymentSummary {
-  invoiceId: string;
-  invoiceNumber: string;
-  billingMonth: string;
-  dueDate: string;
-  invoiceStatus: RentStatus;
-  residentName: string;
-  residentPhone: string;
-  propertyName: string;
-  floorNumber: number;
-  roomNumber: string;
-  bedCode: string;
-  ownerBusinessName: string;
-  rentAmountPaise: number;
-  additionalChargesPaise: number;
-  penaltyFeePaise: number;
-  totalAmountPaise: number;
-  paidAmountPaise: number;
-  outstandingAmountPaise: number;
-  rentAmount: number;
-  additionalCharges: number;
-  penaltyFee: number;
-  totalAmount: number;
-  paidAmount: number;
-  outstandingAmount: number;
-  currency: string;
-  items: InvoiceLineItem[];
-  provider: string;
-  gatewayConfigured: boolean;
-  slicesMarketplaceEnabled: boolean;
-  ownerSplitConfigured: boolean;
-  seamlessUpiEnabled: boolean;
-  supportedMethods: GatewayPaymentMethod[];
-  paymentReferenceHint: string;
-}
-
-export interface GatewayPaymentOrder {
-  id: string;
-  ownerId: string;
-  propertyId: string;
-  bookingId: string;
-  residentId: string;
-  invoiceId: string;
-  paymentId?: string | null;
-  propertyName: string;
-  roomNumber: string;
-  bedCode: string;
-  residentName: string;
-  residentPhone?: string | null;
-  invoiceNumber: string;
-  billingMonth?: string | null;
-  idempotencyKey: string;
-  merchantTxnId: string;
-  provider: string;
-  providerPaymentId?: string | null;
-  bankRefNum?: string | null;
-  selectedMethod: GatewayPaymentMethod;
-  providerMode?: string | null;
-  upiApp?: string | null;
-  amountPaise: number;
-  amount: number;
-  currency: string;
-  refundedAmountPaise: number;
-  refundedAmount: number;
-  status: GatewayPaymentStatus;
-  settlementStatus: GatewaySettlementStatus;
-  settlementReference?: string | null;
-  settledAt?: string | null;
-  splitLabel?: string | null;
-  subMerchantId?: string | null;
-  receiptNumber?: string | null;
-  failureReason?: string | null;
-  checkoutUrl?: string | null;
-  upiIntentUrl?: string | null;
-  callbackSchemePrefix?: string | null;
-  paidAt?: string | null;
-  expiresAt?: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface GatewayRefundItem {
-  id: string;
-  paymentOrderId: string;
-  paymentId?: string | null;
-  ownerId: string;
-  residentId: string;
-  invoiceId: string;
-  merchantRefundId: string;
-  providerRefundId?: string | null;
-  amountPaise: number;
-  amount: number;
-  currency: string;
-  reason?: string | null;
-  status: RefundStatus;
-  refundedAt?: string | null;
-  createdAt: string;
-}
-
-export interface OwnerGatewayStatus {
-  provider: string;
-  environment: string;
-  gatewayConfigured: boolean;
-  slicesMarketplaceEnabled: boolean;
-  subMerchantEnabled: boolean;
-  gatewaySubMerchantId?: string | null;
-  gatewaySplitLabel?: string | null;
-  gatewayKycStatus: GatewayKycStatus;
-  gatewaySlicesEnabled: boolean;
-  gatewayOnboardingNotes?: string | null;
-  bankAccountHolder?: string | null;
-  bankName?: string | null;
-  bankAccountMasked?: string | null;
-  bankIfscCode?: string | null;
-  prerequisites: string[];
-}
-
 export interface FoodMenuDay {
   id?: string;
   propertyId?: string | null;
@@ -654,6 +514,7 @@ export interface ResidentCheckoutDetails {
   ownerUpiId?: string | null;
   ownerUpiPayeeName?: string | null;
   upiDeepLink?: string | null;
+  intentReference?: string | null;
   bankAccountHolder?: string | null;
   bankName?: string | null;
   bankAccountNumber?: string | null;
@@ -780,4 +641,40 @@ export interface RentRevisionItem {
   proposedAt: string;
   respondedAt?: string | null;
   residentRemarks?: string | null;
+}
+
+export interface StayDetails {
+  bookingId: string;
+  noticeApproved: boolean;
+  ownerInitiated: boolean;
+  includeJoiningDay: boolean;
+  joiningRentPaise: number;
+  depositPaise: number;
+  refundableDepositPaise: number;
+  joiningReference?: string;
+  joiningMethod?: PaymentMethod;
+  settlementCreditReference?: string;
+  settlementCreditMethod?: PaymentMethod;
+  joiningConfirmed: boolean;
+  originalRentPaise?: number;
+  accommodation?: {
+    propertyName: string; roomNumber: string; bedCode: string;
+    noticePeriodDays: number; noticeDeadlineDay: number;
+  };
+  noticeSubmittedDate?: string;
+  noticeDueDate?: string;
+  history?: { event: string; date?: string; recordedAt: string }[];
+  settled: boolean;
+  deductions: { reason: string; amountPaise: number }[];
+  refundPaise: number;
+  additionalDuePaise: number;
+  refundReference?: string;
+  notes?: string;
+}
+
+export interface BankSummary {
+  bankName: string;
+  accountNumber: string;
+  upiId: string;
+  verified: boolean;
 }

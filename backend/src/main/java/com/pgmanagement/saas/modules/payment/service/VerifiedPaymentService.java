@@ -41,6 +41,8 @@ import com.pgmanagement.saas.shared.exception.BadRequestException;
 import com.pgmanagement.saas.shared.exception.ConflictException;
 import com.pgmanagement.saas.shared.exception.ResourceNotFoundException;
 import com.pgmanagement.saas.shared.util.MoneyUtils;
+import com.pgmanagement.saas.modules.owner.service.BankService;
+import org.springframework.jdbc.core.JdbcTemplate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -70,6 +72,8 @@ public class VerifiedPaymentService {
     private static final ZoneId INDIA_ZONE = ZoneId.of("Asia/Kolkata");
     private static final DateTimeFormatter MONTH_LABEL = DateTimeFormatter.ofPattern("MMM yyyy");
 
+    private final BankService bankService;
+    private final JdbcTemplate sql;
     private final PaymentSubmissionRepository submissionRepository;
     private final PaymentConfirmationRepository confirmationRepository;
     private final PaymentAuditLogRepository auditLogRepository;
@@ -88,6 +92,22 @@ public class VerifiedPaymentService {
 
     @Transactional(readOnly = true)
     public ResidentCheckoutDetailsResponse getResidentCheckoutDetails(UUID invoiceId, UUID residentId) {
+        return details(invoiceId, residentId, false);
+    }
+
+    @Transactional
+    public ResidentCheckoutDetailsResponse initiate(UUID invoiceId, UUID residentId) {
+        lockResidentInvoice(invoiceId, residentId);
+        return details(invoiceId, residentId, true);
+    }
+
+    private RentInvoice lockResidentInvoice(UUID invoiceId, UUID residentId) {
+        RentInvoice invoice = invoiceService.lockInvoice(invoiceId);
+        if (!invoice.getResidentId().equals(residentId)) throw new ResourceNotFoundException("Invoice not found");
+        return invoice;
+    }
+
+    private ResidentCheckoutDetailsResponse details(UUID invoiceId, UUID residentId, boolean initiate) {
         RentInvoice invoice = invoiceRepository.findByIdAndResidentId(invoiceId, residentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found for this resident"));
 
@@ -109,17 +129,27 @@ public class VerifiedPaymentService {
         String ownerBusiness = ownerProfile != null && ownerProfile.getBusinessName() != null
                 ? ownerProfile.getBusinessName()
                 : "PG Management";
-        String payeeName = ownerProfile != null && ownerProfile.getUpiPayeeName() != null
-                ? ownerProfile.getUpiPayeeName()
-                : ownerBusiness;
-        String ownerUpiId = ownerProfile != null ? ownerProfile.getUpiId() : null;
-
-        String upiDeepLink = buildUpiDeepLink(
-                ownerUpiId,
-                payeeName,
-                MoneyUtils.toRupees(outstandingPaise > 0 ? outstandingPaise : totalPaise),
-                invoice.getInvoiceNumber(),
-                property != null ? property.getName() : ownerBusiness);
+        BankService.Beneficiary beneficiary = outstandingPaise > 0 && invoice.getStatus() != InvoiceStatus.CANCELLED
+                ? bankService.verified(invoice.getOwnerId()).orElse(null) : null;
+        String payeeName = beneficiary == null ? null : beneficiary.holder();
+        String ownerUpiId = beneficiary == null ? null : beneficiary.upi();
+        String upiDeepLink = null;
+        UUID reference = null;
+        if (beneficiary != null && initiate && submissionRepository.findAllByInvoiceIdOrderBySubmittedAtDesc(invoiceId)
+                .stream().noneMatch(s -> s.getStatus() == PaymentSubmissionStatus.PENDING_VERIFICATION)) {
+            invoiceService.assertNoPayableCheckout(invoiceId);
+            reference = sql.query("SELECT reference FROM upi_intents WHERE invoice_id=? AND beneficiary_id=? "
+                            + "AND amount_paise=? AND submission_id IS NULL",
+                    (rs, row) -> rs.getObject(1, UUID.class), invoiceId, beneficiary.id(), outstandingPaise)
+                    .stream().findFirst().orElse(null);
+            if (reference == null) {
+                reference = UUID.randomUUID();
+                sql.update("INSERT INTO upi_intents(reference, invoice_id, beneficiary_id, amount_paise) VALUES(?,?,?,?)",
+                        reference, invoiceId, beneficiary.id(), outstandingPaise);
+            }
+            upiDeepLink = buildUpiDeepLink(ownerUpiId, payeeName, MoneyUtils.toRupees(outstandingPaise),
+                    reference.toString().replace("-", ""), property != null ? property.getName() : ownerBusiness);
+        }
 
         return ResidentCheckoutDetailsResponse.builder()
                 .invoiceId(invoice.getId())
@@ -149,10 +179,7 @@ public class VerifiedPaymentService {
                 .ownerUpiId(ownerUpiId)
                 .ownerUpiPayeeName(payeeName)
                 .upiDeepLink(upiDeepLink)
-                .bankAccountHolder(ownerProfile != null ? ownerProfile.getBankAccountHolder() : null)
-                .bankName(ownerProfile != null ? ownerProfile.getBankName() : null)
-                .bankAccountNumber(ownerProfile != null ? ownerProfile.getBankAccountNumber() : null)
-                .bankIfscCode(ownerProfile != null ? ownerProfile.getBankIfscCode() : null)
+                .intentReference(reference)
                 .bankVerificationAvailable(false)
                 .verificationNotice("Automated bank/acquirer transaction API is awaiting bank API access. Submitted payments enter PENDING_VERIFICATION until verified against the PG owner's bank statement.")
                 .build();
@@ -160,23 +187,26 @@ public class VerifiedPaymentService {
 
     @Transactional
     public PaymentSubmissionResponse submitDirectPayment(UUID residentId, SubmitDirectPaymentRequest request) {
+        request.getPaymentMethod().requireDirectMethod();
+        RentInvoice invoice = lockResidentInvoice(request.getInvoiceId(), residentId);
         String idempotencyKey = request.getIdempotencyKey().trim();
         Optional<PaymentSubmission> existingByKey = submissionRepository.findByIdempotencyKey(idempotencyKey);
         if (existingByKey.isPresent()) {
             PaymentSubmission existing = existingByKey.get();
-            if (!existing.getResidentId().equals(residentId)) {
-                throw new ConflictException("Idempotency key belongs to a different resident");
+            if (!existing.getResidentId().equals(residentId) || !existing.getInvoiceId().equals(invoice.getId())
+                    || !existing.getNormalizedUtr().equals(request.getUtrReference().trim().toUpperCase(Locale.ROOT))
+                    || existing.getPaymentMethod() != request.getPaymentMethod()
+                    || (request.getAmount() != null && existing.getAmountPaise() != MoneyUtils.toPaise(request.getAmount()))) {
+                throw new ConflictException("Idempotency key already used for a different payment");
             }
             return mapSubmission(existing);
         }
-
-        RentInvoice invoice = invoiceRepository.findByIdAndResidentId(request.getInvoiceId(), residentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found for this resident"));
 
         if (invoice.getStatus() == InvoiceStatus.PAID || invoice.getStatus() == InvoiceStatus.CANCELLED) {
             throw new BadRequestException("Invoice is already " + invoice.getStatus().name() + " and cannot accept submissions");
         }
 
+        invoiceService.assertNoPayableCheckout(invoice.getId());
         long remainingPaise = Math.max(0L, resolveInvoiceTotalPaise(invoice) - resolveInvoicePaidPaise(invoice));
         if (remainingPaise <= 0) {
             throw new BadRequestException("No outstanding balance remains on this invoice");
@@ -200,9 +230,7 @@ public class VerifiedPaymentService {
 
         String trimmedUtr = request.getUtrReference().trim();
         String normalizedUtr = trimmedUtr.toUpperCase(Locale.ROOT);
-        if (submissionRepository.existsByOwnerIdAndNormalizedUtr(invoice.getOwnerId(), normalizedUtr)) {
-            throw new ConflictException("UTR / transaction reference " + trimmedUtr + " has already been submitted");
-        }
+        paymentService.checkReference(invoice.getOwnerId(), normalizedUtr);
 
         Booking booking = bookingRepository.findById(invoice.getBookingId()).orElse(null);
         Room room = booking != null ? roomRepository.findById(booking.getRoomId()).orElse(null) : null;
@@ -232,6 +260,13 @@ public class VerifiedPaymentService {
                 .submittedAt(now)
                 .build());
 
+        submissionRepository.flush();
+        if (request.getIntentReference() != null) {
+            int linked = sql.update("UPDATE upi_intents SET submission_id=? WHERE reference=? AND invoice_id=? "
+                            + "AND amount_paise=? AND submission_id IS NULL",
+                    saved.getId(), request.getIntentReference(), invoice.getId(), amountPaise);
+            if (linked != 1) throw new ConflictException("Payment intent expired or already used");
+        }
         auditLogRepository.save(PaymentAuditLog.builder()
                 .submissionId(saved.getId())
                 .invoiceId(invoice.getId())
@@ -294,6 +329,11 @@ public class VerifiedPaymentService {
             UUID submissionId, UUID ownerId, ConfirmPaymentSubmissionRequest request) {
         PaymentSubmission submission = submissionRepository.findOwnedForUpdate(submissionId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment submission not found for this owner"));
+        if (submission.getStatus() == PaymentSubmissionStatus.CONFIRMED) return mapSubmission(submission);
+        if (request == null || request.getRemarks() == null || request.getRemarks().trim().length() < 3
+                || request.getRemarks().length() > 500) {
+            throw new BadRequestException("Add a bank credit verification remark before confirming");
+        }
         if (submission.getStatus() != PaymentSubmissionStatus.PENDING_VERIFICATION) {
             throw new BadRequestException("Submission is already " + submission.getStatus().name());
         }
@@ -717,7 +757,7 @@ public class VerifiedPaymentService {
         String note = "Rent " + invoiceNumber + " " + safeText(propertyName, "PG");
         return "upi://pay?pa=" + urlEnc(upiId.trim())
                 + "&pn=" + urlEnc(safeText(payeeName, "PG Owner"))
-                + "&am=" + amount.toPlainString()
+                + "&am=" + amount.setScale(2).toPlainString()
                 + "&cu=INR"
                 + "&tn=" + urlEnc(note)
                 + "&tr=" + urlEnc(invoiceNumber);

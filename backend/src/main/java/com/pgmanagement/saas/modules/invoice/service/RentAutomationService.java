@@ -21,7 +21,6 @@ import com.pgmanagement.saas.modules.owner.entity.OwnerProfile;
 import com.pgmanagement.saas.modules.owner.repository.OwnerProfileRepository;
 import com.pgmanagement.saas.modules.payment.entity.GatewayPaymentStatus;
 import com.pgmanagement.saas.modules.payment.repository.PaymentOrderRepository;
-import com.pgmanagement.saas.modules.payment.service.GatewayPaymentService;
 import com.pgmanagement.saas.modules.property.entity.Property;
 import com.pgmanagement.saas.modules.property.repository.PropertyRepository;
 import com.pgmanagement.saas.modules.users.entity.Role;
@@ -51,8 +50,7 @@ import java.util.UUID;
 /**
  * Automates recurring monthly rent obligations, first-month/checkout proration,
  * startup catch-up after backend restarts, grace-period overdue transitions,
- * single-application late fees (with pending gateway order protection), and
- * background Easebuzz reconciliation.
+ * single-application late fees (with pending gateway order protection).
  */
 @Service
 @RequiredArgsConstructor
@@ -70,7 +68,6 @@ public class RentAutomationService {
     private final InvoiceRepository invoiceRepository;
     private final InvoiceItemRepository invoiceItemRepository;
     private final PaymentOrderRepository paymentOrderRepository;
-    private final GatewayPaymentService gatewayPaymentService;
     private final EffectiveRentResolver effectiveRentResolver;
     private final RentBillingCalculator calculator;
     private final BillingJobRunRepository billingJobRunRepository;
@@ -104,21 +101,6 @@ public class RentAutomationService {
         }
     }
 
-    @Scheduled(cron = "${app.billing.automation.reconcile-cron:0 */15 * * * *}", zone = "Asia/Kolkata")
-    public void runScheduledGatewayReconciliation() {
-        if (!properties.isEnabled() || !properties.isSchedulerEnabled()) {
-            return;
-        }
-        try {
-            int updated = gatewayPaymentService.reconcileAllNonTerminalOrders();
-            if (updated > 0) {
-                log.info("Scheduled Easebuzz reconciliation updated {} orders", updated);
-            }
-        } catch (RuntimeException ex) {
-            log.error("Scheduled Easebuzz reconciliation failed", ex);
-        }
-    }
-
     @EventListener
     public void onBookingCreated(BookingCreatedEvent event) {
         if (!properties.isEnabled() || !properties.isCreateOnBooking() || event.bookingId() == null) {
@@ -127,7 +109,7 @@ public class RentAutomationService {
         LocalDate today = LocalDate.now(INDIA_ZONE);
         LocalDate currentMonth = today.withDayOfMonth(1);
         bookingRepository.findById(event.bookingId()).ifPresent(booking -> {
-            if (booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.CHECKED_OUT) {
+            if (booking.getStatus() == BookingStatus.PENDING || booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.CHECKED_OUT) {
                 return;
             }
             LocalDate checkInMonth = booking.getCheckInDate().withDayOfMonth(1);
@@ -232,7 +214,7 @@ public class RentAutomationService {
                     return false;
                 }
                 Booking booking = bookingOpt.get();
-                if (booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.CHECKED_OUT) {
+                if (booking.getStatus() == BookingStatus.PENDING || booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.CHECKED_OUT) {
                     return false;
                 }
                 if (invoiceRepository.existsByBookingIdAndBillingMonthAndStatusNot(
@@ -269,7 +251,7 @@ public class RentAutomationService {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.executeWithoutResult(status -> {
             Booking booking = bookingRepository.findById(bookingId).orElse(null);
-            if (booking == null || booking.getStatus() == BookingStatus.CANCELLED) {
+            if (booking == null || booking.getStatus() == BookingStatus.PENDING || booking.getStatus() == BookingStatus.CANCELLED) {
                 return;
             }
             if (booking.getCheckInDate() == null || actualCheckOutDate.isBefore(booking.getCheckInDate())) {

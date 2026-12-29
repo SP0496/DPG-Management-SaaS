@@ -25,6 +25,8 @@ public class ResidentProfileResponse {
     private String idProofLast4;
     private String occupation;
     private boolean kycVerified;
+    private ResidentProfile.KycStatus kycStatus;
+    private String kycRejectionReason;
     private Instant createdAt;
     private Instant updatedAt;
 
@@ -43,6 +45,8 @@ public class ResidentProfileResponse {
                 .idProofLast4(profile.getIdProofLast4())
                 .occupation(profile.getOccupation())
                 .kycVerified(profile.isKycVerified())
+                .kycStatus(profile.getKycStatus())
+                .kycRejectionReason(profile.getKycRejectionReason())
                 .createdAt(profile.getCreatedAt())
                 .updatedAt(profile.getUpdatedAt())
                 .build();

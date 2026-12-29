@@ -355,14 +355,13 @@ class OtpAuthenticationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn());
 
-        String inviteCode = extractData(mockMvc.perform(post("/residents/" + originalResidentProfileId + "/invitations")
+        String inviteCode = readMockInvitation(mockMvc.perform(post("/residents/" + originalResidentProfileId + "/invitations")
                         .header("Authorization", "Bearer " + firebaseOwner.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("propertyId", propertyId, "expiresInHours", 48))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.inviteCode", is(notNullValue())))
-                .andReturn())
-                .path("inviteCode").asText();
+                .andExpect(jsonPath("$.data.inviteCode").doesNotExist())
+                .andReturn());
 
         String invoiceId = extractId(mockMvc.perform(post("/invoices")
                         .header("Authorization", "Bearer " + firebaseOwner.accessToken())

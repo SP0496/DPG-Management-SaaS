@@ -108,6 +108,7 @@ describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
     });
 
     const screen = render(<App />);
+    fireEvent.press(await screen.findByTestId('owner-portal'));
 
     const phoneInput = await screen.findByTestId('mobile-phone-input');
     fireEvent.changeText(phoneInput, '9800000001');
@@ -233,6 +234,7 @@ describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
     });
 
     const screen = render(<App />);
+    fireEvent.press(await screen.findByTestId('tenant-portal'));
     const phoneInput = await screen.findByTestId('mobile-phone-input');
     fireEvent.changeText(phoneInput, '9811112222');
     fireEvent.press(screen.getByTestId('send-otp-button'));
@@ -276,7 +278,8 @@ describe('Firebase Phone OTP & Role-Verified Backend Auth Flow', () => {
       expect(screen.queryByText('Invalid 6-digit OTP code')).not.toBeTruthy();
     });
     // Wait for resident portal to load with dashboard data
-    expect(await screen.findByText('Emerald Girls PG - Room 204 (204-A)')).toBeTruthy();
+    expect(await screen.findByText('Emerald Girls PG')).toBeTruthy();
+    expect(screen.getByText('Room 204 · Bed 204-A')).toBeTruthy();
     expect(verifyCalled).toBe(1);
 
     jest.useRealTimers();

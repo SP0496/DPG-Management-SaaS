@@ -37,6 +37,23 @@ public class ResidentInvitation extends BaseAuditEntity {
     @Column(name = "property_id")
     private UUID propertyId;
 
+    @Column(name = "room_id")
+    private UUID roomId;
+
+    @Column(name = "bed_id")
+    private UUID bedId;
+
+    @Column(name = "failed_attempts", nullable = false)
+    private int failedAttempts;
+
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "delivery_status", nullable = false, length = 20)
+    private DeliveryStatus deliveryStatus = DeliveryStatus.PENDING;
+
+    @Column(name = "provider_message_id")
+    private String providerMessageId;
+
     @Column(name = "resident_user_id", nullable = false)
     private UUID residentUserId;
 

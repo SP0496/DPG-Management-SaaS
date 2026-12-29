@@ -3,18 +3,13 @@ package com.pgmanagement.saas.modules.owner.service;
 import com.pgmanagement.saas.modules.booking.entity.Booking;
 import com.pgmanagement.saas.modules.booking.entity.BookingStatus;
 import com.pgmanagement.saas.modules.booking.repository.BookingRepository;
-import com.pgmanagement.saas.modules.complaint.entity.Complaint;
-import com.pgmanagement.saas.modules.complaint.entity.ComplaintStatus;
 import com.pgmanagement.saas.modules.complaint.repository.ComplaintRepository;
 import com.pgmanagement.saas.modules.invoice.entity.BillingJobRun;
 import com.pgmanagement.saas.modules.invoice.entity.InvoiceStatus;
 import com.pgmanagement.saas.modules.invoice.entity.RentInvoice;
 import com.pgmanagement.saas.modules.invoice.repository.BillingJobRunRepository;
 import com.pgmanagement.saas.modules.invoice.repository.InvoiceRepository;
-import com.pgmanagement.saas.modules.notification.service.AutomatedNotificationService;
 import com.pgmanagement.saas.modules.owner.dto.response.OwnerDashboardResponse;
-import com.pgmanagement.saas.modules.owner.entity.OwnerProfile;
-import com.pgmanagement.saas.modules.owner.repository.OwnerProfileRepository;
 import com.pgmanagement.saas.modules.payment.dto.response.PaymentDocumentResponse;
 import com.pgmanagement.saas.modules.payment.entity.DocumentType;
 import com.pgmanagement.saas.modules.payment.entity.GatewayPaymentStatus;
@@ -29,12 +24,8 @@ import com.pgmanagement.saas.modules.payment.repository.PaymentRepository;
 import com.pgmanagement.saas.modules.payment.repository.PaymentSubmissionRepository;
 import com.pgmanagement.saas.modules.property.entity.Property;
 import com.pgmanagement.saas.modules.property.repository.PropertyRepository;
-import com.pgmanagement.saas.modules.resident.entity.InvitationStatus;
-import com.pgmanagement.saas.modules.resident.entity.ResidentProfile;
 import com.pgmanagement.saas.modules.resident.repository.ResidentInvitationRepository;
 import com.pgmanagement.saas.modules.resident.repository.ResidentProfileRepository;
-import com.pgmanagement.saas.modules.room.entity.Bed;
-import com.pgmanagement.saas.modules.room.entity.BedStatus;
 import com.pgmanagement.saas.modules.room.entity.Room;
 import com.pgmanagement.saas.modules.room.repository.BedRepository;
 import com.pgmanagement.saas.modules.room.repository.RoomRepository;
@@ -80,9 +71,7 @@ public class OwnerDashboardService {
     private final PaymentDocumentRepository paymentDocumentRepository;
     private final PaymentSubmissionRepository paymentSubmissionRepository;
     private final ComplaintRepository complaintRepository;
-    private final OwnerProfileRepository ownerProfileRepository;
     private final UserRepository userRepository;
-    private final AutomatedNotificationService automatedNotificationService;
 
     @Transactional(readOnly = true)
     public OwnerDashboardResponse getDashboardStats(UUID ownerId) {
@@ -100,53 +89,49 @@ public class OwnerDashboardService {
         Map<UUID, Property> propertyMap = properties.stream()
                 .collect(Collectors.toMap(Property::getId, Function.identity()));
 
-        List<Room> rooms = roomRepository.findAllByOwnerIdAndActiveTrue(ownerId).stream()
-                .filter(room -> propertyId == null || propertyId.equals(room.getPropertyId())).toList();
+        List<Room> rooms = propertyId == null
+                ? roomRepository.findAllByOwnerIdAndActiveTrue(ownerId)
+                : roomRepository.findAllByPropertyIdAndOwnerIdAndActiveTrue(propertyId, ownerId);
         long totalRooms = rooms.size();
         Map<UUID, Room> roomMap = rooms.stream()
                 .collect(Collectors.toMap(Room::getId, Function.identity()));
 
-        List<Bed> beds = bedRepository.findAllByOwnerId(ownerId).stream()
-                .filter(bed -> propertyId == null || roomMap.containsKey(bed.getRoomId())).toList();
-        long totalBeds = beds.size();
-        long occupiedBeds = beds.stream().filter(b -> b.getStatus() == BedStatus.OCCUPIED).count();
-        long vacantBeds = beds.stream().filter(b -> b.getStatus() == BedStatus.VACANT).count();
-        long maintenanceBeds = beds.stream()
-                .filter(b -> b.getStatus() == BedStatus.MAINTENANCE || b.getStatus() == BedStatus.RESERVED)
-                .count();
+        var bedCounts = bedRepository.dashboardCounts(ownerId, propertyId);
+        long totalBeds = bedCounts.getTotalBeds();
+        long occupiedBeds = bedCounts.getOccupiedBeds();
+        long vacantBeds = bedCounts.getVacantBeds();
+        long maintenanceBeds = bedCounts.getMaintenanceBeds();
+
         double occupancyPct = totalBeds == 0 ? 0.0 : Math.round((occupiedBeds * 1000.0) / totalBeds) / 10.0;
 
-        List<Booking> bookings = bookingRepository.findAllByOwnerId(ownerId).stream()
-                .filter(booking -> propertyId == null || propertyId.equals(booking.getPropertyId())).toList();
-        Set<UUID> scopedResidents = bookings.stream()
-                .filter(booking -> booking.getStatus() == BookingStatus.ACTIVE
-                        || booking.getStatus() == BookingStatus.NOTICE_GIVEN)
-                .map(Booking::getResidentId).collect(Collectors.toSet());
-        List<ResidentProfile> residents = residentProfileRepository.findAllByOwnerId(ownerId).stream()
-                .filter(resident -> propertyId == null || scopedResidents.contains(resident.getUserId())).toList();
-        long totalResidents = residents.size();
-        long pendingKycCount = residents.stream().filter(r -> !r.isKycVerified()).count();
+        List<Booking> bookings = propertyId == null
+                ? bookingRepository.findAllByOwnerId(ownerId)
+                : bookingRepository.findAllByOwnerIdAndPropertyId(ownerId, propertyId);
+        var residentProfileCounts = residentProfileRepository.dashboardCounts(ownerId, propertyId);
+        long totalResidents = residentProfileCounts.getTotalResidents();
+        long pendingKycCount = residentProfileCounts.getPendingKycCount();
 
         Map<UUID, Booking> bookingMap = bookings.stream()
                 .collect(Collectors.toMap(Booking::getId, Function.identity()));
         long activeBookings = bookings.stream().filter(b -> b.getStatus() == BookingStatus.ACTIVE).count();
         long noticeGivenCount = bookings.stream().filter(b -> b.getStatus() == BookingStatus.NOTICE_GIVEN).count();
 
-        List<Complaint> complaints = complaintRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId).stream()
-                .filter(complaint -> propertyId == null || propertyId.equals(complaint.getPropertyId())).toList();
-        long openComplaints = complaints.stream().filter(c -> c.getStatus() == ComplaintStatus.OPEN).count();
-        long inProgressComplaints = complaints.stream().filter(c -> c.getStatus() == ComplaintStatus.IN_PROGRESS).count();
+        var complaintCounts = complaintRepository.dashboardCounts(ownerId, propertyId);
+        long openComplaints = complaintCounts.getOpenComplaints();
+        long inProgressComplaints = complaintCounts.getInProgressComplaints();
 
         LocalDate today = LocalDate.now(INDIA_ZONE);
         Instant now = Instant.now();
         Instant monthStart = today.withDayOfMonth(1).atStartOfDay(INDIA_ZONE).toInstant();
 
-        List<RentInvoice> invoices = invoiceRepository.findAllByOwnerIdOrderByDueDateDesc(ownerId).stream()
-                .filter(invoice -> propertyId == null || propertyId.equals(invoice.getPropertyId())).toList();
+        List<RentInvoice> invoices = propertyId == null
+                ? invoiceRepository.findAllByOwnerIdOrderByDueDateDesc(ownerId)
+                : invoiceRepository.findAllByOwnerIdAndPropertyIdOrderByDueDateDesc(ownerId, propertyId);
         Map<UUID, RentInvoice> invoiceMap = invoices.stream()
                 .collect(Collectors.toMap(RentInvoice::getId, Function.identity()));
-        List<Payment> allPayments = paymentRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId).stream()
-                .filter(payment -> propertyId == null || invoiceMap.containsKey(payment.getInvoiceId())).toList();
+        List<Payment> allPayments = propertyId == null
+                ? paymentRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId)
+                : paymentRepository.findForProperty(ownerId, propertyId);
         BigDecimal collectedThisMonth = allPayments.stream()
                 .filter(p -> p.getStatus() == PaymentStatus.COMPLETED)
                 .filter(p -> {
@@ -208,9 +193,7 @@ public class OwnerDashboardService {
         }
         upcomingDueDates.sort(Comparator.comparing(OwnerDashboardResponse.UpcomingDueSummary::getDueDate));
 
-        long pendingInvitationsCount = propertyId == null
-                ? invitationRepository.countByOwnerIdAndStatus(ownerId, InvitationStatus.PENDING)
-                : invitationRepository.countByOwnerIdAndPropertyIdAndStatus(ownerId, propertyId, InvitationStatus.PENDING);
+        long pendingInvitationsCount = invitationRepository.countPending(ownerId, propertyId);
 
         BigDecimal expectedMonthlyRent = bookings.stream()
                 .filter(b -> b.getStatus() == BookingStatus.ACTIVE || b.getStatus() == BookingStatus.NOTICE_GIVEN)
@@ -239,8 +222,9 @@ public class OwnerDashboardService {
                 : paymentSubmissionRepository.countByOwnerIdAndPropertyIdAndStatus(
                         ownerId, propertyId, PaymentSubmissionStatus.PENDING_VERIFICATION);
 
-        List<PaymentOrder> gatewayOrders = paymentOrderRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId).stream()
-                .filter(order -> propertyId == null || propertyId.equals(order.getPropertyId())).toList();
+        List<PaymentOrder> gatewayOrders = propertyId == null
+                ? paymentOrderRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId)
+                : paymentOrderRepository.findAllByOwnerIdAndPropertyIdOrderByCreatedAtDesc(ownerId, propertyId);
         Instant prolongedCutoff = now.minus(PROLONGED_PENDING_MINUTES, ChronoUnit.MINUTES);
 
         long failedPaymentsCount = gatewayOrders.stream()
@@ -253,8 +237,9 @@ public class OwnerDashboardService {
                         && !o.getCreatedAt().isAfter(prolongedCutoff))
                 .count();
 
-        List<PaymentDocument> docs = paymentDocumentRepository.findAllByOwnerIdOrderByGeneratedAtDesc(ownerId).stream()
-                .filter(document -> propertyId == null || propertyId.equals(document.getPropertyId())).toList();
+        List<PaymentDocument> docs = propertyId == null
+                ? paymentDocumentRepository.findAllByOwnerIdOrderByGeneratedAtDesc(ownerId)
+                : paymentDocumentRepository.findAllByOwnerIdAndPropertyIdOrderByGeneratedAtDesc(ownerId, propertyId);
         long generatedInvoiceDocsCount = docs.stream()
                 .filter(d -> d.getDocumentType() == DocumentType.INVOICE_PDF)
                 .count();
@@ -299,19 +284,6 @@ public class OwnerDashboardService {
                 .toList();
 
         List<OwnerDashboardResponse.OwnerGatewayExceptionItem> gatewayExceptions = new ArrayList<>();
-        OwnerProfile ownerProfile = ownerProfileRepository.findByUserId(ownerId).orElse(null);
-        if (activeBookings > 0 || noticeGivenCount > 0) {
-            String onboardingIssue = automatedNotificationService.detectOnboardingIssue(ownerProfile);
-            if (onboardingIssue != null) {
-                gatewayExceptions.add(OwnerDashboardResponse.OwnerGatewayExceptionItem.builder()
-                        .exceptionType("ONBOARDING_INCOMPLETE")
-                        .severity("WARNING")
-                        .title("Easebuzz Onboarding Incomplete")
-                        .description(onboardingIssue)
-                        .detectedAt(now)
-                        .build());
-            }
-        }
         for (PaymentOrder ord : gatewayOrders) {
             if (ord.getStatus() == GatewayPaymentStatus.FAILED) {
                 User res = residentUserMap.get(ord.getResidentId());
@@ -359,6 +331,10 @@ public class OwnerDashboardService {
                 .occupancyPercentage(occupancyPct)
                 .totalResidents(totalResidents)
                 .activeBookings(activeBookings)
+                .heldDepositsPaise(bookings.stream()
+                        .filter(b -> b.getDepositStatus() == com.pgmanagement.saas.modules.booking.entity.DepositStatus.PAID)
+                        .mapToLong(b -> b.isSettlementRecorded() ? b.getRefundPaise()
+                                : MoneyUtils.toPaise(b.getSecurityDepositAmount())).sum())
                 .noticeGivenCount(noticeGivenCount)
                 .pendingKycCount(pendingKycCount)
                 .openComplaintsCount(openComplaints)

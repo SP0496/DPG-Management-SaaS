@@ -58,7 +58,7 @@ public class InvoiceService {
     @Transactional
     public InvoiceResponse createInvoice(UUID ownerId, CreateInvoiceRequest request) {
         Booking booking = bookingService.findOwnedBookingEntity(request.getBookingId(), ownerId);
-        if (booking.getStatus() == BookingStatus.CHECKED_OUT || booking.getStatus() == BookingStatus.CANCELLED) {
+        if (booking.getStatus() == BookingStatus.CHECKED_OUT || booking.getStatus() == BookingStatus.PENDING || booking.getStatus() == BookingStatus.CANCELLED) {
             throw new BadRequestException("Cannot generate an invoice for a closed booking");
         }
 
@@ -260,37 +260,10 @@ public class InvoiceService {
             String search,
             int page,
             int size) {
-        LocalDate today = LocalDate.now(INDIA_ZONE);
-        List<RentInvoice> invoices = role == Role.OWNER
-                ? invoiceRepository.findAllByOwnerIdOrderByDueDateDesc(userId)
-                : invoiceRepository.findAllByResidentIdOrderByDueDateDesc(userId);
-
-        Map<UUID, Property> propertyCache = new HashMap<>();
-        String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
-
-        List<RentInvoice> filteredEntities = invoices.stream()
-                .filter(inv -> propertyId == null || inv.getPropertyId().equals(propertyId))
-                .filter(inv -> status == null || inv.getStatus() == status)
-                .filter(inv -> {
-                    if (!overdueOnly) {
-                        return true;
-                    }
-                    if (inv.getStatus() == InvoiceStatus.PAID || inv.getStatus() == InvoiceStatus.CANCELLED) {
-                        return false;
-                    }
-                    if (inv.getStatus() == InvoiceStatus.OVERDUE) {
-                        return true;
-                    }
-                    Property prop = propertyCache.computeIfAbsent(
-                            inv.getPropertyId(), propertyService::findEntityForRead);
-                    return inv.getDueDate().plusDays(prop.getGracePeriodDays()).isBefore(today);
-                })
-                .filter(inv -> normalizedSearch.isEmpty()
-                        || inv.getInvoiceNumber().toLowerCase(Locale.ROOT).contains(normalizedSearch)
-                        || (inv.getNotes() != null && inv.getNotes().toLowerCase(Locale.ROOT).contains(normalizedSearch)))
-                .toList();
-
-        return PagedResponse.ofList(mapWithItems(filteredEntities), page, size);
+        var invoices = invoiceRepository.search(userId, role == Role.OWNER, propertyId, status,
+                search == null ? "" : search.trim().toLowerCase(Locale.ROOT), overdueOnly,
+                LocalDate.now(INDIA_ZONE), PagedResponse.request(page, size));
+        return PagedResponse.withItems(invoices, mapWithItems(invoices.getContent()));
     }
 
     @Transactional(readOnly = true)
@@ -345,7 +318,7 @@ public class InvoiceService {
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found for this owner"));
     }
 
-    private void assertNoPayableCheckout(UUID invoiceId) {
+    public void assertNoPayableCheckout(UUID invoiceId) {
         if (paymentOrderRepository.existsByInvoiceIdAndProviderClosedFalseAndStatusIn(
                 invoiceId, GatewayPaymentStatus.POSSIBLY_PAYABLE)) {
             throw new ConflictException("An existing gateway checkout must be resolved before changing the invoice");
@@ -372,11 +345,6 @@ public class InvoiceService {
         RentInvoice invoice = lockOwnedInvoice(invoiceId, ownerId);
         assertNoPayableCheckout(invoiceId);
         return applyBalancePayment(invoice, paymentAmount);
-    }
-
-    @Transactional
-    public RentInvoice applyGatewayPayment(UUID invoiceId, UUID ownerId, BigDecimal paymentAmount) {
-        return applyBalancePayment(lockOwnedInvoice(invoiceId, ownerId), paymentAmount);
     }
 
     private RentInvoice applyBalancePayment(RentInvoice invoice, BigDecimal paymentAmount) {

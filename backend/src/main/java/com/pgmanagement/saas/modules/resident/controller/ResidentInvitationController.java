@@ -60,6 +60,13 @@ public class ResidentInvitationController {
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
+    @PostMapping("/invitations/{invitationId}/resend")
+    @PreAuthorize("hasRole('OWNER')")
+    public ResponseEntity<ApiResponse<ResidentInvitationResponse>> resend(@PathVariable UUID invitationId) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(invitationService.resend(TenantContext.currentUserId(), invitationId)));
+    }
+
     @PatchMapping("/invitations/{invitationId}/revoke")
     @PreAuthorize("hasRole('OWNER')")
     @Operation(summary = "Revoke a pending resident invitation")

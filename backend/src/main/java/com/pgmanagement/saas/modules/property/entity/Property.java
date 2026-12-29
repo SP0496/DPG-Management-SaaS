@@ -63,6 +63,18 @@ public class Property extends BaseAuditEntity {
     @Column(name = "default_billing_day", nullable = false)
     private int defaultBillingDay = 1;
 
+    private int noticePeriodDays;
+
+    @Builder.Default
+    private int noticeDeadlineDay = 7;
+
+    public java.time.LocalDate noticeDueDate(java.time.LocalDate departure) {
+        var previousMonth = departure.minusMonths(1);
+        var cutoff = previousMonth.withDayOfMonth(noticeDeadlineDay);
+        var lead = noticePeriodDays == 0 ? previousMonth : departure.minusDays(noticePeriodDays);
+        return cutoff.isBefore(lead) ? cutoff : lead;
+    }
+
     @Builder.Default
     @Column(name = "grace_period_days", nullable = false)
     private int gracePeriodDays = 5;

@@ -203,6 +203,7 @@ describe('Verified Direct Rent Payments, Notifications, PDF Downloads & Fixed Re
           ownerBusinessName: 'Maple Hospitality Pvt Ltd',
           ownerUpiId: 'maplepg@okhdfcbank',
           ownerUpiPayeeName: 'Maple Hospitality',
+          intentReference: 'test-intent-1',
           upiDeepLink: 'upi://pay?pa=maplepg@okhdfcbank&pn=Maple%20Hospitality&am=12800.00&cu=INR',
           bankAccountHolder: 'Maple Hospitality Pvt Ltd',
           bankName: 'HDFC Bank',
@@ -339,7 +340,7 @@ describe('Verified Direct Rent Payments, Notifications, PDF Downloads & Fixed Re
     const screen = render(<App />);
 
     // 1. Accept Rent Revision Proposal on My Room
-    fireEvent.press(await screen.findByText('My Room & Property'));
+    fireEvent.press(await screen.findByText('My Room & Property', {}, { timeout: 5000 }));
     expect(await screen.findByText('Pending Rent Revision Proposals')).toBeTruthy();
     fireEvent.press(screen.getByTestId('accept-revision-rev-1'));
     await waitFor(() => {
@@ -400,7 +401,8 @@ describe('Verified Direct Rent Payments, Notifications, PDF Downloads & Fixed Re
     expect(await screen.findByTestId('upi-qr-matrix')).toBeTruthy();
 
     fireEvent.press(screen.getByText('NEFT'));
-    expect(await screen.findByText('50200099887766')).toBeTruthy();
+    expect(await screen.findByText('•••• 7766')).toBeTruthy();
+    expect(screen.queryByText('50200099887766')).toBeNull();
     expect(screen.getByText('HDFC0001234')).toBeTruthy();
 
     fireEvent.press(screen.getByText('UPI App'));
@@ -415,11 +417,13 @@ describe('Verified Direct Rent Payments, Notifications, PDF Downloads & Fixed Re
 
     await waitFor(() => {
       expect(submittedCreated).toBe(true);
+      const submission = fetchMock.mock.calls.find(([url,init])=>String(url).endsWith('/payments/submissions') && init?.method==='POST');
+      expect(JSON.parse(String(submission?.[1]?.body))).toMatchObject({invoiceId:'inv-nov-1',utrReference:'431209876543',intentReference:'test-intent-1'});
     });
     expect(
       (await screen.findAllByText('Payment Submitted / Awaiting Verification')).length
     ).toBeGreaterThanOrEqual(1);
-  });
+  }, 15000);
 
   it('loads Owner notifications, navigates to OwnerPayments, confirms resident UTR submission, and applies Rent Ledger filters', async () => {
     await seedSession('OWNER');

@@ -9,6 +9,20 @@ import java.util.UUID;
 
 public interface ComplaintRepository extends JpaRepository<Complaint, UUID> {
 
+    interface DashboardCounts {
+        long getOpenComplaints();
+        long getInProgressComplaints();
+    }
+
+    @org.springframework.data.jpa.repository.Query("""
+            select count(case when e.status = OPEN then 1 end) as openComplaints,
+                   count(case when e.status = IN_PROGRESS then 1 end) as inProgressComplaints
+            from Complaint e where e.ownerId = :ownerId
+              and (cast(:propertyId as uuid) is null or e.propertyId = :propertyId)
+            """)
+    DashboardCounts dashboardCounts(UUID ownerId, UUID propertyId);
+
+
     List<Complaint> findAllByOwnerIdOrderByCreatedAtDesc(UUID ownerId);
 
     List<Complaint> findAllByResidentIdOrderByCreatedAtDesc(UUID residentId);

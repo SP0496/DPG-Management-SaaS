@@ -1,5 +1,6 @@
+import { configure } from '@testing-library/react-native';
 import React from 'react';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import * as SecureStore from 'expo-secure-store';
 import { AuthProvider } from '../src/context/AuthContext';
@@ -16,6 +17,10 @@ function jsonResponse(data: unknown, status = 200) {
     json: async () => payload,
   } as Response);
 }
+
+// Full Expo navigation trees mount asynchronously on a cold Jest worker.
+configure({ asyncUtilTimeout: 5000 });
+jest.setTimeout(30000);
 
 describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () => {
   beforeEach(async () => {
@@ -151,7 +156,7 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
             {
               id: 'prop-2',
               ownerId: 'owner-1',
-              name: 'Beta Annex PG',
+              name: 'Beta Annex PG'.repeat(6),
               propertyType: 'WOMENS_PG',
               addressLine1: '2nd Cross',
               city: 'Bengaluru',
@@ -307,16 +312,16 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
     // 1. Dashboard shortcut still navigates to RoomsBeds
     expect(await screen.findByText('Skyline Living PG')).toBeTruthy();
     expect(screen.getAllByRole('tab')).toHaveLength(4);
-    expect(screen.getByText('R')).toBeTruthy();
+    expect(screen.getByText('RM')).toBeTruthy();
     fireEvent.press(screen.getByTestId('owner-avatar'));
-    expect(await screen.findByText('Owner Account & Payment Setup')).toBeTruthy();
+    expect(await screen.findByText('Management')).toBeTruthy();
     fireEvent.press(screen.getByTestId('owner-tab-home'));
     expect(await screen.findByTestId('owner-unread-badge')).toBeTruthy();
     fireEvent.press(screen.getByTestId('owner-notifications-button'));
     expect(await screen.findByText('Rent review')).toBeTruthy();
     fireEvent.press(screen.getByText('Close'));
     fireEvent.press(screen.getByText('Rooms & Beds'));
-    expect(await screen.findByText('Rooms & beds')).toBeTruthy();
+    expect(await screen.findByText('Rooms & Beds')).toBeTruthy();
 
     await act(async () => {
       navigationRef.goBack();
@@ -337,10 +342,10 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
     fireEvent.press(screen.getByTestId('owner-menu-toggle'));
     fireEvent.press(await screen.findByTestId('owner-menu-Properties'));
     expect(screen.getByTestId('owner-menu-toggle').props.accessibilityState.expanded).toBe(false);
-    expect(await screen.findByText('Beta Annex PG')).toBeTruthy();
+    expect(await screen.findByText('Beta Annex PG'.repeat(6))).toBeTruthy();
     fireEvent.press(screen.getByTestId('property-rooms-beds-prop-2'));
 
-    expect(await screen.findByText('Rooms & beds')).toBeTruthy();
+    expect(await screen.findByText('Rooms & Beds')).toBeTruthy();
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining('/rooms/search?propertyId=prop-2&page=0&size=12'),
@@ -357,7 +362,11 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
       expect.stringContaining('/payments/search?propertyId=prop-2'),
       expect.anything()
     ));
-    expect(screen.getByTestId('owner-property-trigger').props.accessibilityLabel).toContain('Beta Annex PG');
+    const propertyTrigger = screen.getByTestId('owner-property-trigger');
+    expect(propertyTrigger.props.accessibilityLabel).toContain('Beta Annex PG'.repeat(6));
+    const propertyTitle = within(propertyTrigger).getByText('Beta Annex PG'.repeat(6));
+    expect(propertyTitle.props.numberOfLines).toBe(1);
+    expect(propertyTitle.props.ellipsizeMode).toBe('tail');
 
     holdAlphaRooms = true;
     fireEvent.press(screen.getByTestId('owner-property-trigger'));
@@ -377,7 +386,7 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
       }));
     });
     fireEvent.press(screen.getByTestId('owner-tab-rooms'));
-    expect(await screen.findByText('Rooms & beds')).toBeTruthy();
+    expect(await screen.findByText('Rooms & Beds')).toBeTruthy();
     expect(screen.queryByText('Room 999 - Floor 9')).toBeNull();
 
     // 3. Residents tab -> no vacant beds -> shows "Add Rooms & Beds" and verified resident
@@ -393,7 +402,7 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
     fireEvent.press(screen.getByTestId('assign-bed-add-rooms-button'));
 
     // 4. Create room + add vacant bed on RoomsBeds screen using the selected property (prop-2)
-    expect(await screen.findByText('Rooms & beds')).toBeTruthy();
+    expect(await screen.findByText('Rooms & Beds')).toBeTruthy();
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining('/rooms/search?propertyId=prop-2&page=0&size=12'),
@@ -403,6 +412,7 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
 
     fireEvent.press(screen.getAllByText('Add Room')[0]);
     fireEvent.changeText(screen.getByTestId('room-number-input'), '101');
+    fireEvent.changeText(screen.getByTestId('room-rent-input'), '8100');
     fireEvent.press(screen.getByTestId('create-room-button'));
 
     expect(await screen.findByText('Room 101 - Floor 1')).toBeTruthy();
@@ -422,7 +432,13 @@ describe('Owner Rooms & Beds Navigation and Residents Bed Assignment Flow', () =
     });
 
     expect(await screen.findByText('101-A')).toBeTruthy();
-    fireEvent.press(screen.getByText('Confirm Check-In'));
+    fireEvent.changeText(screen.getByTestId('agreed-rent'), '8100');
+    fireEvent.changeText(screen.getByTestId('security-deposit'), '8000');
+    fireEvent.press(screen.getByText('Reserve Bed'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/bookings'),
+      expect.objectContaining({ method:'POST', body:expect.stringContaining('"reserve":true') })
+    ));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

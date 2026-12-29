@@ -20,15 +20,13 @@ interface TokenStoreHooks {
   onUnauthorizedPermanent: () => Promise<void> | void;
 }
 
-const DEFAULT_API_BASE_URL = 'http://10.0.2.2:8080/api/v1';
+const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8080/api/v1';
 export const DEFAULT_REQUEST_TIMEOUT_MS = 8000;
 export const STARTUP_AUTH_TIMEOUT_MS = 5000;
 
 export function resolveApiBaseUrl(): string {
   const fromEnv =
-    typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_BASE_URL
-      ? process.env.EXPO_PUBLIC_API_BASE_URL
-      : undefined;
+    typeof process !== 'undefined' ? process.env.EXPO_PUBLIC_API_BASE_URL?.trim() : undefined;
   const fromConfig =
     (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ?? undefined;
   return (fromEnv || fromConfig || DEFAULT_API_BASE_URL).replace(/\/+$/, '');
@@ -38,6 +36,7 @@ let tokenHooks: TokenStoreHooks | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
 
 export function registerApiAuthHooks(hooks: TokenStoreHooks | null): void {
+  pendingReads.clear();
   tokenHooks = hooks;
 }
 
@@ -81,7 +80,7 @@ async function fetchWithTimeout(
         'Request timed out while reaching the GrihaSutra server. Please try again.'
       );
     }
-    throw new ApiClientError(0, 'Unable to reach GrihaSutra server. Verify your connection.');
+    throw new ApiClientError(0, 'Cannot connect to GrihaSutra. Check your network and that the server is running.');
   } finally {
     if (timer !== undefined) {
       clearTimeout(timer);
@@ -137,7 +136,37 @@ interface RequestOptions {
   timeoutMs?: number;
 }
 
+const pendingReads = new Map<string, Promise<unknown>>();
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  if (options.method && options.method !== 'GET') {
+    // Reads started before or during a write must not satisfy its follow-up refresh.
+    pendingReads.clear();
+    try {
+      return await sendRequest<T>(path, options);
+    } finally {
+      pendingReads.clear();
+    }
+  }
+  const token = tokenHooks?.getAccessToken();
+  if (!token || options.skipAuth || options.body !== undefined || path.startsWith('/auth/')) {
+    return sendRequest<T>(path, options);
+  }
+  const key = JSON.stringify([resolveApiBaseUrl(), token, path,
+    options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS, options.retryOnUnauthorized ?? true]);
+  const pending = pendingReads.get(key);
+  if (pending) return pending as Promise<T>;
+
+  const request = sendRequest<T>(path, options);
+  pendingReads.set(key, request);
+  try {
+    return await request;
+  } finally {
+    if (pendingReads.get(key) === request) pendingReads.delete(key);
+  }
+}
+
+async function sendRequest<T>(path: string, options: RequestOptions): Promise<T> {
   const {
     method = 'GET',
     body,
@@ -183,6 +212,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     }
   }
 
+  if (path.startsWith('/auth/') && response.status >= 500) {
+    throw new ApiClientError(response.status, `GrihaSutra server error (HTTP ${response.status}). Please try again later.`);
+  }
   const rawText = await response.text();
   let parsed: Record<string, unknown> | null = null;
   if (rawText) {
@@ -195,14 +227,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   if (!response.ok) {
     const message =
-      (parsed?.message as string | undefined) ||
-      (parsed?.error as string | undefined) ||
-      `Request failed with status ${response.status}`;
+      (typeof parsed?.message === 'string' && parsed.message) ||
+      `Request failed (HTTP ${response.status}). Please try again.`;
     const fieldErrors = parsed?.fieldErrors as Record<string, string> | undefined;
     throw new ApiClientError(response.status, message, fieldErrors);
   }
 
   if (!parsed) {
+    if (path.startsWith('/auth/otp/')) {
+      throw new ApiClientError(response.status, 'Unexpected response from GrihaSutra. Check the API address.');
+    }
     return undefined as T;
   }
 

@@ -30,6 +30,8 @@ public interface PaymentDocumentRepository extends JpaRepository<PaymentDocument
 
     List<PaymentDocument> findAllByOwnerIdOrderByGeneratedAtDesc(UUID ownerId);
 
+    List<PaymentDocument> findAllByOwnerIdAndPropertyIdOrderByGeneratedAtDesc(UUID ownerId, UUID propertyId);
+
     List<PaymentDocument> findAllByResidentIdOrderByGeneratedAtDesc(UUID residentId);
 
     List<PaymentDocument> findAllByPaymentIdOrderByGeneratedAtDesc(UUID paymentId);

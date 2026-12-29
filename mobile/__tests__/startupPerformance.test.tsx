@@ -502,7 +502,7 @@ describe('Startup Performance, Timeouts & Progressive Loading', () => {
     });
 
     // Resident Home displays immediately while /invoices/search is still pending!
-    expect(await screen.findByText('Preethi Reddy')).toBeTruthy();
+    expect(await screen.findByText(/Good (morning|afternoon|evening), Preethi/)).toBeTruthy();
 
     await waitFor(() => {
       expect(callOrder).toContain('fcm_register');
@@ -513,6 +513,19 @@ describe('Startup Performance, Timeouts & Progressive Loading', () => {
         rawJsonResponse({ items: [], page: 0, size: 12, totalElements: 0, totalPages: 0, hasNext: false, hasPrevious: false })
       );
     });
+  });
+
+  it('does not register an old account after a delayed notification permission response', async () => {
+    const messaging = require('@react-native-firebase/messaging') as jest.Mock;
+    let allow!: (result: number) => void;
+    const permission = new Promise<number>(resolve => { allow = resolve; });
+    const getToken = jest.fn(async () => 'old-account-token');
+    messaging.mockReturnValue({ requestPermission: () => permission, getToken });
+    const pending = syncFcmDeviceToken('owner-signed-out');
+    await unregisterFcmDeviceToken();
+    allow(1);
+    await expect(pending).resolves.toBeNull();
+    expect(getToken).not.toHaveBeenCalled();
   });
 
   it('handles duplicate 409 device-token FCM registration safely', async () => {

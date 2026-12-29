@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Print from 'expo-print';
 import * as SecureStore from 'expo-secure-store';
@@ -15,7 +15,8 @@ import {
 } from '../src/utils/pdfDownloader';
 
 function makePdfBuffer(text = '%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF'): ArrayBuffer {
-  return new TextEncoder().encode(text).buffer;
+  const bytes = new TextEncoder().encode(text);
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
 describe('Stage 5 Android PDF Saving, Viewing, Sharing & Printing', () => {
@@ -177,7 +178,7 @@ describe('Stage 5 Android PDF Saving, Viewing, Sharing & Printing', () => {
 
   it('rejects corrupt/non-PDF responses and translates expired session / forbidden / unpaid errors safely', async () => {
     jest.spyOn(pgApi, 'downloadInvoicePdf').mockResolvedValueOnce({
-      arrayBuffer: new TextEncoder().encode('<html>Not a PDF</html>').buffer,
+      arrayBuffer: makePdfBuffer('<html>Not a PDF</html>'),
       contentType: 'text/html',
       filename: 'broken.html',
     });

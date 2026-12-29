@@ -14,6 +14,8 @@ import com.pgmanagement.saas.shared.security.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -113,6 +115,16 @@ public class ResidentController {
     public ResponseEntity<ApiResponse<ResidentProfileResponse>> getResident(@PathVariable UUID id) {
         ResidentProfileResponse response = residentService.getResidentForOwner(id, TenantContext.currentUserId());
         return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    public record KycRejection(@NotBlank @Size(max = 250) String reason) {}
+
+    @PatchMapping("/{id}/reject-kyc")
+    @PreAuthorize("hasRole('OWNER')")
+    public ResponseEntity<ApiResponse<ResidentProfileResponse>> rejectKyc(
+            @PathVariable UUID id, @Valid @RequestBody KycRejection request) {
+        var profile = residentService.rejectResidentKyc(id, TenantContext.currentUserId(), request.reason());
+        return ResponseEntity.ok(ApiResponse.success(profile, "Resident KYC returned for correction"));
     }
 
     @PatchMapping("/{id}/verify-kyc")

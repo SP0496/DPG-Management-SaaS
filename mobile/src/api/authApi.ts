@@ -1,6 +1,12 @@
 import { apiRequest, STARTUP_AUTH_TIMEOUT_MS } from './apiClient';
 import { AuthSessionData, AuthUser, OtpRequestData } from '../types/domain';
 
+export function verifyInvitation(phone: string, inviteCode: string) {
+  return apiRequest<{ status: 'VERIFIED'; expiresAt: string }>('/auth/invitations/verify', {
+    method: 'POST', skipAuth: true, body: { phone, inviteCode },
+  });
+}
+
 export async function requestBackendOtp(params: {
   phone: string;
   fullName?: string;
@@ -12,7 +18,6 @@ export async function requestBackendOtp(params: {
     body: {
       phone: params.phone,
       ...(params.fullName?.trim() ? { fullName: params.fullName.trim() } : {}),
-      ...(params.inviteCode?.trim() ? { inviteCode: params.inviteCode.trim() } : {}),
     },
   });
 }

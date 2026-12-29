@@ -1,5 +1,9 @@
 package com.pgmanagement.saas.modules.resident.service;
 
+import com.pgmanagement.saas.modules.notification.entity.NotificationType;
+import com.pgmanagement.saas.modules.notification.service.NotificationService;
+import com.pgmanagement.saas.modules.resident.entity.InvitationStatus;
+import com.pgmanagement.saas.modules.resident.entity.ResidentProfile.KycStatus;
 import com.pgmanagement.saas.modules.resident.dto.request.OnboardResidentRequest;
 import com.pgmanagement.saas.modules.resident.dto.request.UpsertResidentProfileRequest;
 import com.pgmanagement.saas.modules.resident.dto.response.ResidentProfileResponse;
@@ -19,13 +23,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.pgmanagement.saas.modules.booking.entity.BookingStatus;
-import com.pgmanagement.saas.modules.booking.repository.BookingRepository;
-import com.pgmanagement.saas.modules.resident.repository.ResidentInvitationRepository;
-import java.util.HashSet;
-import java.util.Comparator;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,9 +37,8 @@ public class ResidentService {
 
     private final ResidentProfileRepository residentProfileRepository;
     private final UserRepository userRepository;
-    private final BookingRepository bookingRepository;
-    private final ResidentInvitationRepository invitationRepository;
     private final SecurityProperties securityProperties;
+    private final NotificationService notifications;
 
     @Transactional
     public void initializeProfileForResident(User residentUser) {
@@ -61,16 +62,36 @@ public class ResidentService {
 
     @Transactional
     public ResidentProfileResponse updateMyProfile(UUID residentUserId, UpsertResidentProfileRequest request) {
-        ResidentProfile profile = residentProfileRepository.findByUserId(residentUserId)
+        ResidentProfile profile = residentProfileRepository.findLockedByUserId(residentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resident profile not found"));
 
-        profile.setEmergencyContactName(trimOrNull(request.getEmergencyContactName()));
-        profile.setEmergencyContactPhone(trimOrNull(request.getEmergencyContactPhone()));
-        profile.setPermanentAddress(trimOrNull(request.getPermanentAddress()));
-        profile.setIdProofType(trimOrNull(request.getIdProofType()));
-        profile.setIdProofLast4(trimOrNull(request.getIdProofLast4()));
-        profile.setOccupation(trimOrNull(request.getOccupation()));
+        // Personal information and KYC are edited on separate screens.
+        if (request.getEmergencyContactName() != null) profile.setEmergencyContactName(trimOrNull(request.getEmergencyContactName()));
+        if (request.getEmergencyContactPhone() != null) profile.setEmergencyContactPhone(trimOrNull(request.getEmergencyContactPhone()));
+        if (request.getPermanentAddress() != null) profile.setPermanentAddress(trimOrNull(request.getPermanentAddress()));
+        if (request.getOccupation() != null) profile.setOccupation(trimOrNull(request.getOccupation()));
 
+        if (request.getIdProofType() != null || request.getIdProofLast4() != null) {
+            String type = trimOrNull(request.getIdProofType());
+            String last4 = trimOrNull(request.getIdProofLast4());
+            if (type == null || last4 == null) {
+                throw new BadRequestException("Submit the document type and last four characters together");
+            }
+            boolean changed = !Objects.equals(type, profile.getIdProofType()) || !Objects.equals(last4, profile.getIdProofLast4());
+            if (profile.isKycVerified() && changed) {
+                throw new ConflictException("Verified identity details cannot be edited");
+            }
+            if (changed || profile.getKycStatus() == KycStatus.REJECTED) {
+                profile.setIdProofType(type);
+                profile.setIdProofLast4(last4);
+                profile.setKycRejectionReason(null);
+                if (profile.getOwnerId() != null) {
+                    notifications.createNotification(profile.getOwnerId(), profile.getOwnerId(), "KYC submitted",
+                            "A tenant submitted identity details for your review.", NotificationType.SYSTEM,
+                            profile.getId(), "KYC", null);
+                }
+            }
+        }
         ResidentProfile saved = residentProfileRepository.save(profile);
         User user = userRepository.findById(residentUserId).orElse(null);
         return ResidentProfileResponse.from(saved, user);
@@ -88,7 +109,7 @@ public class ResidentService {
                 throw new ConflictException("This phone number belongs to a PG owner account");
             }
             final UUID residentUserId = existingUser.getId();
-            ResidentProfile existingProfile = residentProfileRepository.findByUserId(residentUserId)
+            ResidentProfile existingProfile = residentProfileRepository.findLockedByUserId(residentUserId)
                     .orElseGet(() -> ResidentProfile.builder().userId(residentUserId).kycVerified(false).build());
             if (existingProfile.getOwnerId() != null) {
                 throw new ConflictException("A resident with this phone number is already onboarded");
@@ -135,48 +156,21 @@ public class ResidentService {
 
     @Transactional(readOnly = true)
     public List<ResidentProfileResponse> listResidentsByOwner(UUID ownerId) {
-        return residentProfileRepository.findAllByOwnerId(ownerId)
-                .stream()
-                .map(profile -> ResidentProfileResponse.from(
-                        profile,
-                        userRepository.findById(profile.getUserId()).orElse(null)))
+        return residentProfileRepository.listWithAccounts(ownerId).stream()
+                .map(row -> ResidentProfileResponse.from(row.getProfile(), row.getAccount()))
                 .toList();
     }
+
+    private static final List<InvitationStatus> OPEN_STATUSES = Arrays.stream(InvitationStatus.values())
+            .filter(InvitationStatus::isOpen).toList();
 
     @Transactional(readOnly = true)
     public PagedResponse<ResidentProfileResponse> searchResidentsByOwner(
             UUID ownerId, UUID propertyId, boolean unassignedOnly, Boolean kycVerified, String search, int page, int size) {
-        var assigned = new HashSet<UUID>();
-        if (propertyId != null || unassignedOnly) {
-            bookingRepository.findAllByOwnerId(ownerId).stream()
-                    .filter(booking -> booking.getStatus() == BookingStatus.ACTIVE
-                            || booking.getStatus() == BookingStatus.NOTICE_GIVEN)
-                    .filter(booking -> unassignedOnly || propertyId.equals(booking.getPropertyId()))
-                    .forEach(booking -> assigned.add(booking.getResidentId()));
-            invitationRepository.findAllByOwnerIdOrderByCreatedAtDesc(ownerId).stream()
-                    .filter(invite -> invite.getStatus() == com.pgmanagement.saas.modules.resident.entity.InvitationStatus.PENDING)
-                    .filter(invite -> invite.getPropertyId() != null)
-                    .filter(invite -> unassignedOnly || propertyId.equals(invite.getPropertyId()))
-                    .forEach(invite -> assigned.add(invite.getResidentUserId()));
-        }
-        String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
-        List<ResidentProfileResponse> filtered = residentProfileRepository.findAllByOwnerId(ownerId)
-                .stream()
-                .filter(profile -> unassignedOnly ? !assigned.contains(profile.getUserId())
-                        : propertyId == null || assigned.contains(profile.getUserId()))
-                .map(profile -> ResidentProfileResponse.from(
-                        profile,
-                        userRepository.findById(profile.getUserId()).orElse(null)))
-                .filter(item -> kycVerified == null || item.isKycVerified() == kycVerified)
-                .filter(item -> normalizedSearch.isEmpty()
-                        || (item.getFullName() != null && item.getFullName().toLowerCase(Locale.ROOT).contains(normalizedSearch))
-                        || (item.getPhone() != null && item.getPhone().toLowerCase(Locale.ROOT).contains(normalizedSearch))
-                        || (item.getOccupation() != null && item.getOccupation().toLowerCase(Locale.ROOT).contains(normalizedSearch)))
-                .sorted(Comparator.comparing(
-                        ResidentProfileResponse::getFullName,
-                        Comparator.nullsLast(String::compareToIgnoreCase)))
-                .toList();
-        return PagedResponse.ofList(filtered, page, size);
+        var residents = residentProfileRepository.search(ownerId, propertyId, unassignedOnly, kycVerified,
+                search == null ? "" : search.trim().toLowerCase(Locale.ROOT), OPEN_STATUSES, Instant.now(),
+                PagedResponse.request(page, size));
+        return PagedResponse.from(residents, row -> ResidentProfileResponse.from(row.getProfile(), row.getAccount()));
     }
 
     private void applyOptionalProfileFields(ResidentProfile profile, OnboardResidentRequest request) {
@@ -198,22 +192,36 @@ public class ResidentService {
 
     @Transactional
     public ResidentProfileResponse verifyResidentKyc(UUID residentProfileId, UUID ownerId) {
-        ResidentProfile profile = residentProfileRepository.findByIdAndOwnerId(residentProfileId, ownerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Resident not found for this owner"));
-        profile.setKycVerified(true);
-        ResidentProfile saved = residentProfileRepository.save(profile);
-        User user = userRepository.findById(saved.getUserId()).orElse(null);
-        return ResidentProfileResponse.from(saved, user);
+        return reviewKyc(residentProfileId, ownerId, null);
     }
 
     @Transactional
-    public void validateAndAssignResidentToOwner(UUID residentUserId, UUID ownerId) {
+    public ResidentProfileResponse rejectResidentKyc(UUID residentProfileId, UUID ownerId, String reason) {
+        return reviewKyc(residentProfileId, ownerId, reason.trim());
+    }
+
+    private ResidentProfileResponse reviewKyc(UUID residentProfileId, UUID ownerId, String reason) {
+        ResidentProfile profile = residentProfileRepository.findLockedByIdAndOwnerId(residentProfileId, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Resident not found for this owner"));
+        if (profile.getKycStatus() != KycStatus.PENDING) {
+            throw new ConflictException("Only a pending KYC submission can be reviewed");
+        }
+        profile.setKycVerified(reason == null);
+        profile.setKycRejectionReason(reason);
+        notifications.createNotification(profile.getUserId(), ownerId, "KYC update",
+                reason == null ? "Your property owner verified your KYC." : "Please review the requested KYC corrections.",
+                NotificationType.SYSTEM, profile.getId(), "KYC", null);
+        return ResidentProfileResponse.from(profile, userRepository.findById(profile.getUserId()).orElse(null));
+    }
+
+    @Transactional
+    public ResidentProfile validateAndAssignResidentToOwner(UUID residentUserId, UUID ownerId) {
         User user = userRepository.findById(residentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resident user account not found"));
         if (user.getRole() != Role.RESIDENT) {
             throw new BadRequestException("Specified user does not have the RESIDENT role");
         }
-        ResidentProfile profile = residentProfileRepository.findByUserId(residentUserId)
+        ResidentProfile profile = residentProfileRepository.findLockedByUserId(residentUserId)
                 .orElseGet(() -> ResidentProfile.builder()
                         .userId(residentUserId)
                         .ownerId(ownerId)
@@ -223,7 +231,7 @@ public class ResidentService {
             throw new ForbiddenException("Resident belongs to another PG owner tenant");
         }
         profile.setOwnerId(ownerId);
-        residentProfileRepository.save(profile);
+        return residentProfileRepository.save(profile);
     }
 
     @Transactional(readOnly = true)

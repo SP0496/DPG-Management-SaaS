@@ -40,7 +40,8 @@ export const AppButton: React.FC<AppButtonProps> = ({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityState={{ disabled: isDisabled }}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={onPress}
       style={({ pressed }) => [
@@ -79,10 +80,10 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   primary: {
-    backgroundColor: COLORS.midnightNavy,
+    backgroundColor: COLORS.brand,
   },
   primaryPressed: {
-    backgroundColor: COLORS.midnightNavyHover,
+    backgroundColor: '#463ED1',
   },
   secondary: {
     backgroundColor: COLORS.iceBlueShade,
@@ -103,7 +104,9 @@ const styles = StyleSheet.create({
     borderColor: COLORS.disabledBg,
   },
   label: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: 'InterBold',
   },
 });

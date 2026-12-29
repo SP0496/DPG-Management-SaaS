@@ -17,9 +17,10 @@ import { PinKeypad } from '../../components/PinKeypad';
 import { useAuth } from '../../context/AuthContext';
 import { useSecurity } from '../../context/SecurityContext';
 import {
-  confirmFirebaseOtpAndGetIdToken,
-  sendFirebasePhoneOtp,
-} from '../../services/firebasePhoneAuth';
+  PinRecoveryChallenge,
+  requestPinRecoveryOtp,
+  verifyPinRecoveryOtp,
+} from '../../services/pinRecoveryAuth';
 import { COLORS } from '../../theme/colors';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { isValidAppPin } from '../../services/appSecurityService';
@@ -54,7 +55,7 @@ export const AppLockScreen: React.FC = () => {
   const [forgotNewPin, setForgotNewPin] = useState('');
   const [forgotConfirmPin, setForgotConfirmPin] = useState('');
   const [forgotStep, setForgotStep] = useState<'OTP' | 'NEW_PIN'>('OTP');
-  const [forgotOtpHandle, setForgotOtpHandle] = useState<unknown>(null);
+  const [forgotOtpHandle, setForgotOtpHandle] = useState<PinRecoveryChallenge | null>(null);
   const [forgotError, setForgotError] = useState<string | null>(null);
   const [isSendingForgotOtp, setIsSendingForgotOtp] = useState(false);
 
@@ -116,7 +117,7 @@ export const AppLockScreen: React.FC = () => {
 
     setIsSendingForgotOtp(true);
     try {
-      const handle = await sendFirebasePhoneOtp(user.phone, false);
+      const handle = await requestPinRecoveryOtp(user.phone);
       setForgotOtpHandle(handle);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to send OTP for PIN reset.';
@@ -136,9 +137,7 @@ export const AppLockScreen: React.FC = () => {
 
     setIsSendingForgotOtp(true);
     try {
-      // Re-verify with Firebase Phone Auth
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await confirmFirebaseOtpAndGetIdToken(forgotOtpHandle as any, cleaned);
+      await verifyPinRecoveryOtp(forgotOtpHandle, cleaned, user);
       setForgotStep('NEW_PIN');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Invalid or expired OTP.';
@@ -357,9 +356,10 @@ export const AppLockScreen: React.FC = () => {
                   label="SMS Verification Code"
                   placeholder="000000"
                   keyboardType="number-pad"
-                  maxLength={6}
+                  autoComplete="sms-otp"
+                  textContentType="oneTimeCode"
                   value={forgotOtp}
-                  onChangeText={setForgotOtp}
+                  onChangeText={(value) => setForgotOtp(value.replace(/\D/g, '').slice(0, 6))}
                   testID="forgot-pin-otp-input"
                 />
                 <AppButton

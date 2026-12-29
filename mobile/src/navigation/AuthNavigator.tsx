@@ -1,13 +1,15 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { PortalScreen } from '../screens/auth/PortalScreen';
 import { MobileLoginScreen } from '../screens/auth/MobileLoginScreen';
 import { OtpVerificationScreen } from '../screens/auth/OtpVerificationScreen';
 import { PALETTE } from '../theme/colors';
 
 export type AuthStackParamList = {
-  MobileLogin: { inviteCode: string } | undefined;
+  Portal: undefined;
+  MobileLogin: { inviteCode?: string; portal?: 'OWNER' | 'RESIDENT' } | undefined;
   OwnerRegistration: undefined;
-  OtpVerification: { registering: boolean } | undefined;
+  OtpVerification: { registering: boolean; tenant: boolean } | undefined;
 };
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
@@ -20,6 +22,7 @@ export const AuthNavigator: React.FC = () => {
         contentStyle: { backgroundColor: PALETTE.neutral },
       }}
     >
+      <Stack.Screen name="Portal" component={PortalScreen} />
       <Stack.Screen
         name="MobileLogin"
         component={MobileLoginScreen}

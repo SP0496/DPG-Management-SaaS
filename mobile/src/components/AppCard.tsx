@@ -1,6 +1,6 @@
 import React, { ReactNode } from 'react';
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { COLORS } from '../theme/colors';
+import { COLORS, PALETTE } from '../theme/colors';
 import { RADII, SPACING } from '../theme/tokens';
 
 interface AppCardProps {
@@ -27,6 +27,7 @@ export const AppCard: React.FC<AppCardProps> = ({
   if (onPress) {
     return (
       <Pressable
+        accessibilityRole="button"
         onPress={onPress}
         testID={testID}
         style={({ pressed }) => [...cardStyle, pressed && styles.pressed]}
@@ -54,8 +55,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.navyBorder,
   },
   highlighted: {
-    backgroundColor: COLORS.tangerineTint,
-    borderColor: COLORS.tangerine,
+    backgroundColor: PALETTE.brandSoft,
+    borderColor: PALETTE.brandBorder,
   },
   pressed: {
     backgroundColor: COLORS.iceBlueShade,
