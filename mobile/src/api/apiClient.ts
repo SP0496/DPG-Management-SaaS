@@ -166,6 +166,51 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 }
 
+const UNSAFE_ERROR_FIELD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function extractFieldErrors(
+  parsed: Record<string, unknown> | null
+): Record<string, string> | undefined {
+  if (!parsed) return undefined;
+
+  if (Array.isArray(parsed.errors)) {
+    const mapped: Record<string, string> = {};
+    for (const entry of parsed.errors) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const candidate = entry as Record<string, unknown>;
+      if (typeof candidate.field !== 'string' || typeof candidate.message !== 'string') continue;
+      const field = candidate.field.trim();
+      const message = candidate.message.trim();
+      if (!field || !message || UNSAFE_ERROR_FIELD_KEYS.has(field)) continue;
+      if (!Object.prototype.hasOwnProperty.call(mapped, field)) {
+        mapped[field] = message;
+      }
+    }
+    if (Object.keys(mapped).length > 0) return mapped;
+  }
+
+  if (
+    parsed.fieldErrors &&
+    typeof parsed.fieldErrors === 'object' &&
+    !Array.isArray(parsed.fieldErrors)
+  ) {
+    const fallback: Record<string, string> = {};
+    const rawFieldErrors = parsed.fieldErrors as Record<string, unknown>;
+    for (const key of Object.keys(rawFieldErrors)) {
+      const field = key.trim();
+      const value = rawFieldErrors[key];
+      if (!field || UNSAFE_ERROR_FIELD_KEYS.has(field) || typeof value !== 'string') continue;
+      const message = value.trim();
+      if (message && !Object.prototype.hasOwnProperty.call(fallback, field)) {
+        fallback[field] = message;
+      }
+    }
+    return Object.keys(fallback).length > 0 ? fallback : undefined;
+  }
+
+  return undefined;
+}
+
 async function sendRequest<T>(path: string, options: RequestOptions): Promise<T> {
   const {
     method = 'GET',
@@ -229,7 +274,7 @@ async function sendRequest<T>(path: string, options: RequestOptions): Promise<T>
     const message =
       (typeof parsed?.message === 'string' && parsed.message) ||
       `Request failed (HTTP ${response.status}). Please try again.`;
-    const fieldErrors = parsed?.fieldErrors as Record<string, string> | undefined;
+    const fieldErrors = extractFieldErrors(parsed);
     throw new ApiClientError(response.status, message, fieldErrors);
   }
 
