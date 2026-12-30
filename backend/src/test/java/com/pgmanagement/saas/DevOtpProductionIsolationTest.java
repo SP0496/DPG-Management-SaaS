@@ -31,6 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.password=",
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration",
         "spring.data.redis.password=test-only-redis-password",
+        "BANK_ENCRYPTION_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
         "app.billing.automation.enabled=false",
         "app.security.jwt.secret=cHJvZC1pc29sYXRpb24tdGVzdC1vbmx5LWp3dC1zZWNyZXQtdmFsdWUtMTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
         "app.sms.provider=mock",

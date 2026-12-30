@@ -9,6 +9,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,15 +30,35 @@ public class BankService {
     private final JdbcTemplate sql;
     private final ObjectMapper json;
     private final OtpService otp;
-    private final String key;
+    private final SecretKeySpec secretKeySpec;
     private final SecureRandom random = new SecureRandom();
 
     public BankService(JdbcTemplate sql, ObjectMapper json, OtpService otp,
-                       @Value("${BANK_ENCRYPTION_KEY:}") String key) {
+                       @Value("${BANK_ENCRYPTION_KEY:}") String key,
+                       Environment environment) {
         this.sql = sql;
         this.json = json;
         this.otp = otp;
-        this.key = key;
+        boolean requireKey = environment.acceptsProfiles(Profiles.of("prod", "production"))
+                || !environment.acceptsProfiles(Profiles.of("dev", "test"));
+        if (key == null || key.isBlank()) {
+            if (requireKey) {
+                throw new IllegalStateException(
+                        "BANK_ENCRYPTION_KEY must be configured as a valid 32-byte Base64 key");
+            }
+            this.secretKeySpec = null;
+        } else {
+            byte[] bytes;
+            try {
+                bytes = Base64.getDecoder().decode(key.trim());
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalStateException("BANK_ENCRYPTION_KEY must be valid Base64");
+            }
+            if (bytes.length != 32) {
+                throw new IllegalStateException("BANK_ENCRYPTION_KEY must decode to exactly 32 bytes");
+            }
+            this.secretKeySpec = new SecretKeySpec(bytes, "AES");
+        }
     }
 
     public record Change(
@@ -101,10 +123,11 @@ public class BankService {
     }
 
     private Cipher cipher(int mode, UUID owner, UUID id, byte[] nonce) throws Exception {
-        byte[] bytes = Base64.getDecoder().decode(key);
-        if (bytes.length != 32) throw new IllegalStateException();
+        if (secretKeySpec == null) {
+            throw new IllegalStateException("BANK_ENCRYPTION_KEY is not configured");
+        }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(mode, new SecretKeySpec(bytes, "AES"), new GCMParameterSpec(128, nonce));
+        cipher.init(mode, secretKeySpec, new GCMParameterSpec(128, nonce));
         cipher.updateAAD((owner + "/" + id).getBytes(StandardCharsets.UTF_8));
         return cipher;
     }
