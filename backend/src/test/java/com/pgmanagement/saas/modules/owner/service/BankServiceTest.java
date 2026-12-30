@@ -189,6 +189,53 @@ class BankServiceTest {
                 .hasMessage("Bank details unavailable");
     }
 
+    @Test
+    void latestTreatsNullOrBlankVerificationReferenceAndMissingTimestampAsUnverified() throws Exception {
+        JdbcTemplate sql = mock(JdbcTemplate.class);
+        OtpService otp = mock(OtpService.class);
+        BankService service = new BankService(sql, new ObjectMapper(), otp, VALID_KEY, environmentWithProfiles("prod"));
+
+        UUID ownerId = UUID.randomUUID();
+        when(sql.queryForObject(anyString(), eq(String.class), eq(ownerId))).thenReturn("+919800001111");
+        when(sql.queryForObject(anyString(), eq(Integer.class), eq(ownerId))).thenReturn(1);
+
+        ArgumentCaptor<UUID> idCaptor = ArgumentCaptor.forClass(UUID.class);
+        ArgumentCaptor<String> encryptedCaptor = ArgumentCaptor.forClass(String.class);
+        when(sql.update(anyString(), idCaptor.capture(), eq(ownerId), eq(1), encryptedCaptor.capture()))
+                .thenReturn(1);
+        when(sql.query(anyString(), any(RowMapper.class), eq(ownerId))).thenAnswer(invocation -> {
+            RowMapper<?> mapper = invocation.getArgument(1);
+            return List.of(mapper.mapRow(
+                    mockRevisionResultSet(idCaptor.getValue(), encryptedCaptor.getValue(), Timestamp.from(Instant.now()), null),
+                    0));
+        });
+
+        BankService.Summary afterSave = service.save(ownerId, sampleChange());
+        assertThat(afterSave.verified()).isFalse();
+        UUID revisionId = idCaptor.getValue();
+        String ciphertext = encryptedCaptor.getValue();
+
+        // (a) Non-null verified_at with SQL NULL verification_reference
+        stubSingleRevisionRow(sql, ownerId, revisionId, ciphertext, Timestamp.from(Instant.now()), null);
+        assertThatCode(() -> assertThat(service.summary(ownerId).verified()).isFalse()).doesNotThrowAnyException();
+        assertThat(service.verified(ownerId)).isEmpty();
+
+        // (b) Non-null verified_at with blank verification_reference
+        stubSingleRevisionRow(sql, ownerId, revisionId, ciphertext, Timestamp.from(Instant.now()), "   ");
+        assertThatCode(() -> assertThat(service.summary(ownerId).verified()).isFalse()).doesNotThrowAnyException();
+        assertThat(service.verified(ownerId)).isEmpty();
+
+        // (c) NULL verified_at with non-blank verification_reference
+        stubSingleRevisionRow(sql, ownerId, revisionId, ciphertext, null, "UTR-VERIFY-1");
+        assertThatCode(() -> assertThat(service.summary(ownerId).verified()).isFalse()).doesNotThrowAnyException();
+        assertThat(service.verified(ownerId)).isEmpty();
+
+        // Control: both verified_at and verification_reference present -> verified
+        stubSingleRevisionRow(sql, ownerId, revisionId, ciphertext, Timestamp.from(Instant.now()), "UTR-VERIFY-1");
+        assertThat(service.summary(ownerId).verified()).isTrue();
+        assertThat(service.verified(ownerId)).isPresent();
+    }
+
     private static BankService.Change sampleChange() {
         return new BankService.Change(
                 "Asha Rao",
@@ -208,19 +255,48 @@ class BankServiceTest {
             UUID revisionId,
             String encryptedDetails,
             boolean verified) {
+        stubSingleRevisionRow(
+                sql,
+                ownerId,
+                revisionId,
+                encryptedDetails,
+                verified ? Timestamp.from(Instant.now()) : null,
+                verified ? "UTR-VERIFY-1" : "");
+    }
+
+    private static void stubSingleRevisionRow(
+            JdbcTemplate sql,
+            UUID ownerId,
+            UUID revisionId,
+            String encryptedDetails,
+            Timestamp verifiedAt,
+            String verificationReference) {
         when(sql.query(anyString(), any(RowMapper.class), eq(ownerId))).thenAnswer(invocation -> {
             RowMapper<?> mapper = invocation.getArgument(1);
-            return List.of(mapper.mapRow(mockRevisionResultSet(revisionId, encryptedDetails, verified), 0));
+            return List.of(mapper.mapRow(
+                    mockRevisionResultSet(revisionId, encryptedDetails, verifiedAt, verificationReference), 0));
         });
     }
 
     private static ResultSet mockRevisionResultSet(UUID revisionId, String encryptedDetails, boolean verified)
             throws Exception {
+        return mockRevisionResultSet(
+                revisionId,
+                encryptedDetails,
+                verified ? Timestamp.from(Instant.now()) : null,
+                verified ? "UTR-VERIFY-1" : "");
+    }
+
+    private static ResultSet mockRevisionResultSet(
+            UUID revisionId,
+            String encryptedDetails,
+            Timestamp verifiedAt,
+            String verificationReference) throws Exception {
         ResultSet rs = mock(ResultSet.class);
         when(rs.getObject(1, UUID.class)).thenReturn(revisionId);
         when(rs.getString(2)).thenReturn(encryptedDetails);
-        when(rs.getTimestamp(3)).thenReturn(verified ? Timestamp.from(Instant.now()) : null);
-        when(rs.getString(4)).thenReturn(verified ? "UTR-VERIFY-1" : "");
+        when(rs.getTimestamp(3)).thenReturn(verifiedAt);
+        when(rs.getString(4)).thenReturn(verificationReference);
         return rs;
     }
 

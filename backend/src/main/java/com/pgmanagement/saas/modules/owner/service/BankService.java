@@ -117,8 +117,9 @@ public class BankService {
                 WHERE owner_id=? ORDER BY revision DESC LIMIT 1
                 """, (rs, row) -> {
             UUID id = rs.getObject(1, UUID.class);
+            String verificationRef = rs.getString(4);
             return new Revision(id, decrypt(owner, id, rs.getString(2)),
-                    rs.getTimestamp(3) != null && !rs.getString(4).isBlank());
+                    rs.getTimestamp(3) != null && verificationRef != null && !verificationRef.isBlank());
         }, owner).stream().findFirst();
     }
 
