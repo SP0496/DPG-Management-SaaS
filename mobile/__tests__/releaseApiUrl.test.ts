@@ -197,3 +197,22 @@ describe('build.gradle verifyReleaseSecurityConfig static guardrails', () => {
     expect(buildGradle).toContain('GS_UPLOAD_KEY_PASSWORD');
   });
 });
+
+describe('AndroidManifest.xml hardening guardrails', () => {
+  const manifestPath = path.resolve(
+    __dirname,
+    '../android/app/src/main/AndroidManifest.xml'
+  );
+  const manifestXml = fs.readFileSync(manifestPath, 'utf8');
+  const applicationTagMatch = manifestXml.match(/<application\b[^>]*>/);
+
+  it('keeps android:usesCleartextTraffic="false" and android:allowBackup="false" on <application>', () => {
+    expect(applicationTagMatch).not.toBeNull();
+    const applicationTag = applicationTagMatch![0];
+
+    expect(applicationTag).toMatch(/\bandroid:usesCleartextTraffic="false"/);
+    expect(applicationTag).not.toMatch(/\bandroid:usesCleartextTraffic="true"/);
+    expect(applicationTag).toMatch(/\bandroid:allowBackup="false"/);
+    expect(applicationTag).not.toMatch(/\bandroid:allowBackup="true"/);
+  });
+});
