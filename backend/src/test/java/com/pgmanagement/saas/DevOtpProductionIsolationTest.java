@@ -5,6 +5,7 @@ import com.pgmanagement.saas.modules.auth.firebase.FirebaseTokenVerifier;
 import com.pgmanagement.saas.modules.auth.otp.InMemoryOtpStorage;
 import com.pgmanagement.saas.modules.auth.sms.MockSmsProvider;
 import com.pgmanagement.saas.modules.auth.sms.SmsProperties;
+import com.pgmanagement.saas.shared.config.SecurityConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -14,7 +15,9 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -74,6 +77,75 @@ class DevOtpProductionIsolationTest {
                         })
                         .param("phone", "+919900110099"))
                 .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/swagger-ui/index.html"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void openApiAndSwaggerPermitFlagMatrixEnforcesDefenseInDepth() {
+        // prod with springdoc.api-docs.enabled=true alone (env flag unset) -> denied
+        SecurityConfig prodNoEnv = newSecurityConfig("prod", true, true, null, null);
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(prodNoEnv, "isApiDocsPermitted")).isFalse();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(prodNoEnv, "isSwaggerUiPermitted")).isFalse();
+
+        // production alias with springdoc enabled alone -> denied
+        SecurityConfig productionNoEnv = newSecurityConfig("production", true, true, null, null);
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(productionNoEnv, "isApiDocsPermitted")).isFalse();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(productionNoEnv, "isSwaggerUiPermitted")).isFalse();
+
+        // prod with explicit OPENAPI_DOCS_ENABLED=true / SWAGGER_UI_ENABLED=true -> permitted
+        SecurityConfig prodExplicitOptIn = newSecurityConfig("prod", true, true, "true", "true");
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(prodExplicitOptIn, "isApiDocsPermitted")).isTrue();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(prodExplicitOptIn, "isSwaggerUiPermitted")).isTrue();
+
+        // prod with env flags true but springdoc flags false -> still denied
+        SecurityConfig prodDisabledSpringdoc = newSecurityConfig("prod", false, false, "true", "true");
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(prodDisabledSpringdoc, "isApiDocsPermitted")).isFalse();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(prodDisabledSpringdoc, "isSwaggerUiPermitted")).isFalse();
+
+        // prod with mixed flags -> each matcher gated independently
+        SecurityConfig prodMixed = newSecurityConfig("prod", true, true, "true", "false");
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(prodMixed, "isApiDocsPermitted")).isTrue();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(prodMixed, "isSwaggerUiPermitted")).isFalse();
+
+        // dev and test with default enabled springdoc flags (env flags unset) -> permitted
+        SecurityConfig devEnabled = newSecurityConfig("dev", true, true, null, null);
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(devEnabled, "isApiDocsPermitted")).isTrue();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(devEnabled, "isSwaggerUiPermitted")).isTrue();
+
+        SecurityConfig testEnabled = newSecurityConfig("test", true, true, null, null);
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(testEnabled, "isApiDocsPermitted")).isTrue();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(testEnabled, "isSwaggerUiPermitted")).isTrue();
+
+        // dev with springdoc flags false -> denied
+        SecurityConfig devDisabled = newSecurityConfig("dev", false, false, null, null);
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(devDisabled, "isApiDocsPermitted")).isFalse();
+        assertThat((Boolean) ReflectionTestUtils.invokeMethod(devDisabled, "isSwaggerUiPermitted")).isFalse();
+    }
+
+    private static SecurityConfig newSecurityConfig(
+            String profile,
+            boolean apiDocsEnabled,
+            boolean swaggerUiEnabled,
+            String openApiEnvFlag,
+            String swaggerUiEnvFlag) {
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles(profile);
+        if (openApiEnvFlag != null) {
+            env.setProperty("OPENAPI_DOCS_ENABLED", openApiEnvFlag);
+        }
+        if (swaggerUiEnvFlag != null) {
+            env.setProperty("SWAGGER_UI_ENABLED", swaggerUiEnvFlag);
+        }
+        SecurityConfig config = new SecurityConfig(null, null, null, null, env);
+        ReflectionTestUtils.setField(config, "apiDocsEnabled", apiDocsEnabled);
+        ReflectionTestUtils.setField(config, "swaggerUiEnabled", swaggerUiEnabled);
+        return config;
     }
 
     @Test

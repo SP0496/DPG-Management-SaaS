@@ -42,6 +42,12 @@ public class SecurityConfig {
     @Value("${app.sms.provider:mock}")
     private String smsProviderName;
 
+    @Value("${springdoc.api-docs.enabled:true}")
+    private boolean apiDocsEnabled;
+
+    @Value("${springdoc.swagger-ui.enabled:true}")
+    private boolean swaggerUiEnabled;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
@@ -73,7 +79,12 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers(HttpMethod.GET, "/health", "/actuator/health", "/actuator/health/**").permitAll();
-                    auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    if (isApiDocsPermitted()) {
+                        auth.requestMatchers("/v3/api-docs/**").permitAll();
+                    }
+                    if (isSwaggerUiPermitted()) {
+                        auth.requestMatchers("/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    }
                     auth.requestMatchers(HttpMethod.POST, "/auth/otp/request", "/auth/otp/verify", "/auth/firebase/verify", "/auth/token/refresh", "/auth/refresh", "/auth/logout").permitAll();
                     auth.requestMatchers(HttpMethod.POST, "/auth/invitations/verify", "/webhooks/whatsapp").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/webhooks/whatsapp").permitAll();
@@ -97,5 +108,21 @@ public class SecurityConfig {
                 && "mock".equalsIgnoreCase(smsProviderName)
                 && !environment.acceptsProfiles(Profiles.of("prod", "production"))
                 && environment.acceptsProfiles(Profiles.of("dev", "test"));
+    }
+
+    private boolean isApiDocsPermitted() {
+        return apiDocsEnabled && (!isProdProfile() || isEnvFlagEnabled("OPENAPI_DOCS_ENABLED"));
+    }
+
+    private boolean isSwaggerUiPermitted() {
+        return swaggerUiEnabled && (!isProdProfile() || isEnvFlagEnabled("SWAGGER_UI_ENABLED"));
+    }
+
+    private boolean isProdProfile() {
+        return environment.acceptsProfiles(Profiles.of("prod", "production"));
+    }
+
+    private boolean isEnvFlagEnabled(String name) {
+        return Boolean.parseBoolean(environment.getProperty(name, "false"));
     }
 }

@@ -25,6 +25,12 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void apiDocsEndpointIsAccessibleWithoutAuthInTestProfile() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void protectedEndpointsRejectMissingAuthentication() throws Exception {
         mockMvc.perform(get("/properties"))
                 .andExpect(status().isUnauthorized());
