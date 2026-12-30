@@ -104,7 +104,7 @@ public class VerifiedPaymentController {
     @Operation(summary = "Owner confirms direct payment against bank statement, marks invoice paid, and generates official receipt")
     public ResponseEntity<ApiResponse<PaymentSubmissionResponse>> confirmSubmission(
             @PathVariable UUID submissionId,
-            @RequestBody(required = false) ConfirmPaymentSubmissionRequest request) {
+            @Valid @RequestBody(required = false) ConfirmPaymentSubmissionRequest request) {
         PaymentSubmissionResponse confirmed = verifiedPaymentService.confirmSubmission(
                 submissionId, TenantContext.currentUserId(), request);
         return ResponseEntity.ok(ApiResponse.success(confirmed, "Payment verified and confirmed successfully"));

@@ -634,6 +634,103 @@ class VerifiedRentPaymentIntegrationTest extends BookingFixtureSupport {
                 .andExpect(jsonPath("$.data.baseRentPaise", is(1320000)));
     }
 
+    @Test
+    void confirmSubmissionEnforcesValidRemarksLengthAndRetainsServiceChecks() throws Exception {
+        AuthSession owner = authenticateAllowlistedOwnerOne();
+        String ownerAuth = "Bearer " + owner.accessToken();
+
+        // 1. Remarks > 500 chars must fail Bean Validation (@Valid) before service logic.
+        String tooLongRemarks = "a".repeat(501);
+        mockMvc.perform(post("/payments/submissions/" + UUID.randomUUID() + "/confirm")
+                        .header("Authorization", ownerAuth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("remarks", tooLongRemarks))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success", is(false)))
+                .andExpect(jsonPath("$.message", is("Input validation failed for one or more fields")))
+                .andExpect(jsonPath("$.errors", hasSize(1)))
+                .andExpect(jsonPath("$.errors[0].field", is("remarks")))
+                .andExpect(jsonPath("$.errors[0].message", is("Remarks cannot exceed 500 characters")));
+
+        // 2. Minimal pending submission fixture to verify retained service-layer checks & idempotent replay.
+        String propId = createProperty(owner, "Validation Heights", "Bengaluru");
+        String roomId = createRoom(owner, propId, "101", 1, "SINGLE", 10000);
+        String bedId = addBed(owner, roomId, "101-A");
+        JsonNode resident = onboardResident(owner, "+919881000009", "Validation Resident");
+        String residentUserId = resident.path("userId").asText();
+        createBooking(owner, residentUserId, bedId, 10000);
+        AuthSession residentSession = authenticateEstablishedResident("uid-validation-res", "+919881000009", null);
+
+        LocalDate currentMonth = LocalDate.now().withDayOfMonth(1);
+        MvcResult genRes = mockMvc.perform(post("/invoices/generate-monthly")
+                        .header("Authorization", ownerAuth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "billingMonth", currentMonth.toString(),
+                                "propertyId", propId,
+                                "utilityCharges", 0
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String invoiceId = findInvoiceIdByResident(
+                objectMapper.readTree(genRes.getResponse().getContentAsString())
+                        .path("data").path("generatedInvoices"),
+                residentUserId);
+
+        MvcResult submitRes = mockMvc.perform(post("/payments/submissions")
+                        .header("Authorization", "Bearer " + residentSession.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "invoiceId", invoiceId,
+                                "paymentMethod", "NEFT",
+                                "amount", 10000,
+                                "utrReference", "UTRVAL500123",
+                                "idempotencyKey", "idem-val-500-1"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status", is("PENDING_VERIFICATION")))
+                .andReturn();
+        String subId = extractData(submitRes).path("id").asText();
+
+        // Omitted body still rejected by service guard.
+        mockMvc.perform(post("/payments/submissions/" + subId + "/confirm")
+                        .header("Authorization", ownerAuth))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", is("Add a bank credit verification remark before confirming")));
+
+        // Short remarks (< 3 chars) still rejected by service guard.
+        mockMvc.perform(post("/payments/submissions/" + subId + "/confirm")
+                        .header("Authorization", ownerAuth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("remarks", "ok"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", is("Add a bank credit verification remark before confirming")));
+
+        // 3. Valid remark confirms once; replay remains idempotent with same receiptNumber and 1 payment row.
+        MvcResult firstConfirm = mockMvc.perform(post("/payments/submissions/" + subId + "/confirm")
+                        .header("Authorization", ownerAuth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("remarks", "Verified bank credit"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status", is("CONFIRMED")))
+                .andExpect(jsonPath("$.data.receiptNumber", notNullValue()))
+                .andReturn();
+        String receiptNumber = extractData(firstConfirm).path("receiptNumber").asText();
+
+        mockMvc.perform(post("/payments/submissions/" + subId + "/confirm")
+                        .header("Authorization", ownerAuth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("remarks", "Verified bank credit"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status", is("CONFIRMED")))
+                .andExpect(jsonPath("$.data.receiptNumber", is(receiptNumber)));
+
+        assertEquals(1, sql.queryForObject(
+                "SELECT count(*) FROM payments WHERE invoice_id=?",
+                Integer.class,
+                UUID.fromString(invoiceId)));
+    }
+
     private String findInvoiceIdByResident(JsonNode listNode, String residentUserId) {
         for (JsonNode item : listNode) {
             if (residentUserId.equals(item.path("residentId").asText())) {
