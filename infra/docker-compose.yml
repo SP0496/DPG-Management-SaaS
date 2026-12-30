@@ -15,7 +15,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in environment or .env}
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -42,7 +42,7 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -75,7 +75,7 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: ${SERVER_PORT:-8080}
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-pg_management_db}
@@ -83,7 +83,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in environment or .env}
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      # Required whenever prod/production profile is active (enforced by ProductionRedisPasswordValidator)
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      PAYMENT_DOCUMENTS_DIR: ${PAYMENT_DOCUMENTS_DIR:-/var/lib/grihasutra/documents}
       SMS_PROVIDER: ${SMS_PROVIDER:-disabled}
       DEV_OTP_RETRIEVAL_ENABLED: ${DEV_OTP_RETRIEVAL_ENABLED:-false}
       BANK_ENCRYPTION_KEY: ${BANK_ENCRYPTION_KEY:-}
@@ -115,6 +117,8 @@ services:
       RATE_LIMIT_GENERAL_PER_MINUTE: ${RATE_LIMIT_GENERAL_PER_MINUTE:-120}
     ports:
       - "${SERVER_PORT:-8080}:8080"
+    volumes:
+      - backend_documents:${PAYMENT_DOCUMENTS_DIR:-/var/lib/grihasutra/documents}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/v1/health || exit 1"]
       interval: 15s
@@ -127,6 +131,8 @@ volumes:
   pg_data:
     driver: local
   redis_data:
+    driver: local
+  backend_documents:
     driver: local
 
 networks:

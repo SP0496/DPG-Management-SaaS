@@ -26,6 +26,7 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 # Security: Set permissions
 COPY --from=builder /workspace/app/target/*.jar app.jar
 RUN chown -R appuser:appgroup /app
+RUN mkdir -p /var/lib/grihasutra/documents && chown -R appuser:appgroup /var/lib/grihasutra/documents
 
 # Switch to non-root user
 USER appuser
