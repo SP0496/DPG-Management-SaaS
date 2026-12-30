@@ -93,6 +93,8 @@ app:
     rate-limit:
       auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:10}
       general-per-minute: ${RATE_LIMIT_GENERAL_PER_MINUTE:120}
+      max-entries: ${RATE_LIMIT_MAX_ENTRIES:10000}
+      expire-after-access-minutes: ${RATE_LIMIT_EXPIRE_AFTER_ACCESS_MINUTES:10}
     owner-phones: ${OWNER_ALLOWLIST_PHONES:}
   sms:
     provider: ${SMS_PROVIDER:disabled}
