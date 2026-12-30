@@ -40,7 +40,6 @@ public class LocalPrivateDocumentStorageService implements DocumentStorageServic
                 Files.write(tempFile, pdfBytes);
                 Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException atomicFallback) {
-                Files.write(tempFile, pdfBytes);
                 Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
             } finally {
                 Files.deleteIfExists(tempFile);
