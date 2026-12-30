@@ -153,12 +153,242 @@ class ConcurrentPaymentConfirmationPostgresTest extends BookingFixtureSupport {
         }
     }
 
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentSubmissionsSharingSameUtrRejectDuplicateAndCreditLedgerOnce() throws Exception {
+        AuthSession owner = authenticateAllowlistedOwnerOne();
+        String ownerAuth = "Bearer " + owner.accessToken();
+        UUID ownerUuid = UUID.fromString(owner.userId());
+
+        String propertyId = createProperty(owner, "PG Dup UTR Court", "Bengaluru");
+        String roomId = createRoom(owner, propertyId, "201", 2, "DOUBLE", 12000);
+        String bedAId = addBed(owner, roomId, "201-A");
+        String bedBId = addBed(owner, roomId, "201-B");
+
+        JsonNode resA = onboardResident(owner, "+919882000201", "Dup UTR Resident A");
+        JsonNode resB = onboardResident(owner, "+919882000202", "Dup UTR Resident B");
+        String resAId = resA.path("userId").asText();
+        String resBId = resB.path("userId").asText();
+
+        createBooking(owner, resAId, bedAId, 12000);
+        createBooking(owner, resBId, bedBId, 12000);
+
+        AuthSession sessionA = authenticateEstablishedResident("uid-pg-dup-utr-a", "+919882000201", null);
+        AuthSession sessionB = authenticateEstablishedResident("uid-pg-dup-utr-b", "+919882000202", null);
+
+        JsonNode generated = generateMonthlyInvoices(ownerAuth, propertyId);
+        String invoiceAId = findInvoiceIdByResident(generated, resAId);
+        String invoiceBId = findInvoiceIdByResident(generated, resBId);
+
+        var barrier = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<MvcResult> futureA = executor.submit(submitPaymentCall(
+                    sessionA.accessToken(), invoiceAId, "NEFT", 12000, "PG-UTR-RACE-7788", "pg-dup-utr-a", barrier));
+            Future<MvcResult> futureB = executor.submit(submitPaymentCall(
+                    sessionB.accessToken(), invoiceBId, "NEFT", 12000, "  pg-utr-race-7788  ", "pg-dup-utr-b", barrier));
+
+            MvcResult resultA = futureA.get(15, TimeUnit.SECONDS);
+            MvcResult resultB = futureB.get(15, TimeUnit.SECONDS);
+
+            int statusA = resultA.getResponse().getStatus();
+            int statusB = resultB.getResponse().getStatus();
+            assertThat(List.of(statusA, statusB)).containsExactlyInAnyOrder(201, 409);
+
+            MvcResult winnerResult = statusA == 201 ? resultA : resultB;
+            UUID winningInvoiceUuid = UUID.fromString(statusA == 201 ? invoiceAId : invoiceBId);
+            UUID losingInvoiceUuid = UUID.fromString(statusA == 201 ? invoiceBId : invoiceAId);
+            String winnerSubId = extractData(winnerResult).path("id").asText();
+
+            mockMvc.perform(post("/payments/submissions/" + winnerSubId + "/confirm")
+                            .header("Authorization", ownerAuth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("remarks", "Verified bank credit"))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("CONFIRMED"));
+
+            assertThat(sql.queryForObject(
+                    "SELECT COUNT(*) FROM payment_submissions WHERE owner_id = ? AND normalized_utr = ?",
+                    Integer.class, ownerUuid, "PG-UTR-RACE-7788"))
+                    .isEqualTo(1);
+            assertThat(sql.queryForObject(
+                    "SELECT COUNT(*) FROM payments WHERE owner_id = ? AND UPPER(TRIM(reference_number)) = ?",
+                    Integer.class, ownerUuid, "PG-UTR-RACE-7788"))
+                    .isEqualTo(1);
+            assertThat(sql.queryForObject(
+                    "SELECT SUM(paid_amount_paise) FROM rent_invoices WHERE id IN (?, ?)",
+                    Long.class, winningInvoiceUuid, losingInvoiceUuid))
+                    .isEqualTo(1200000L);
+            assertThat(sql.queryForObject(
+                    "SELECT paid_amount_paise FROM rent_invoices WHERE id = ?",
+                    Long.class, winningInvoiceUuid))
+                    .isEqualTo(1200000L);
+            assertThat(sql.queryForObject(
+                    "SELECT status FROM rent_invoices WHERE id = ?",
+                    String.class, winningInvoiceUuid))
+                    .isEqualTo("PAID");
+            assertThat(sql.queryForObject(
+                    "SELECT paid_amount_paise FROM rent_invoices WHERE id = ?",
+                    Long.class, losingInvoiceUuid))
+                    .isEqualTo(0L);
+            assertThat(sql.queryForObject(
+                    "SELECT status FROM rent_invoices WHERE id = ?",
+                    String.class, losingInvoiceUuid))
+                    .isEqualTo("ISSUED");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentManualPaymentAndSubmissionSharingSameUtrAllowOnlyOneLedgerRecord() throws Exception {
+        AuthSession owner = authenticateAllowlistedOwnerOne();
+        String ownerAuth = "Bearer " + owner.accessToken();
+        UUID ownerUuid = UUID.fromString(owner.userId());
+
+        String propertyId = createProperty(owner, "PG Cross Ledger Court", "Bengaluru");
+        String roomId = createRoom(owner, propertyId, "301", 3, "DOUBLE", 12000);
+        String bedAId = addBed(owner, roomId, "301-A");
+        String bedBId = addBed(owner, roomId, "301-B");
+
+        JsonNode resA = onboardResident(owner, "+919882000301", "Cross Ledger Resident A");
+        JsonNode resB = onboardResident(owner, "+919882000302", "Cross Ledger Resident B");
+        String resAId = resA.path("userId").asText();
+        String resBId = resB.path("userId").asText();
+
+        createBooking(owner, resAId, bedAId, 12000);
+        createBooking(owner, resBId, bedBId, 12000);
+
+        AuthSession sessionB = authenticateEstablishedResident("uid-pg-cross-b", "+919882000302", null);
+
+        JsonNode generated = generateMonthlyInvoices(ownerAuth, propertyId);
+        String invoiceAId = findInvoiceIdByResident(generated, resAId);
+        String invoiceBId = findInvoiceIdByResident(generated, resBId);
+
+        var barrier = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<MvcResult> manualFuture = executor.submit(recordManualPaymentCall(
+                    ownerAuth, invoiceAId, "UPI_MANUAL", 12000, "PG-CROSS-UTR-9911", "pg-manual-cross-1", barrier));
+            Future<MvcResult> submissionFuture = executor.submit(submitPaymentCall(
+                    sessionB.accessToken(), invoiceBId, "NEFT", 12000, " pg-cross-utr-9911 ", "pg-sub-cross-1", barrier));
+
+            MvcResult manualResult = manualFuture.get(15, TimeUnit.SECONDS);
+            MvcResult submissionResult = submissionFuture.get(15, TimeUnit.SECONDS);
+
+            int manualStatus = manualResult.getResponse().getStatus();
+            int submissionStatus = submissionResult.getResponse().getStatus();
+            assertThat(List.of(manualStatus, submissionStatus)).containsExactlyInAnyOrder(201, 409);
+
+            int paymentRows = sql.queryForObject(
+                    "SELECT COUNT(*) FROM payments WHERE owner_id = ? AND UPPER(TRIM(reference_number)) = ?",
+                    Integer.class, ownerUuid, "PG-CROSS-UTR-9911");
+            int submissionRows = sql.queryForObject(
+                    "SELECT COUNT(*) FROM payment_submissions WHERE owner_id = ? AND normalized_utr = ?",
+                    Integer.class, ownerUuid, "PG-CROSS-UTR-9911");
+            assertThat(paymentRows + submissionRows).isEqualTo(1);
+
+            if (submissionStatus == 201) {
+                String winnerSubId = extractData(submissionResult).path("id").asText();
+                mockMvc.perform(post("/payments/submissions/" + winnerSubId + "/confirm")
+                                .header("Authorization", ownerAuth)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(Map.of("remarks", "Verified bank credit"))))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.status").value("CONFIRMED"));
+            }
+
+            UUID invoiceAUuid = UUID.fromString(invoiceAId);
+            UUID invoiceBUuid = UUID.fromString(invoiceBId);
+            UUID winningInvoiceUuid = manualStatus == 201 ? invoiceAUuid : invoiceBUuid;
+            UUID losingInvoiceUuid = manualStatus == 201 ? invoiceBUuid : invoiceAUuid;
+
+            assertThat(sql.queryForObject(
+                    "SELECT COUNT(*) FROM payments WHERE invoice_id IN (?, ?)",
+                    Integer.class, invoiceAUuid, invoiceBUuid))
+                    .isEqualTo(1);
+            assertThat(sql.queryForObject(
+                    "SELECT SUM(paid_amount_paise) FROM rent_invoices WHERE id IN (?, ?)",
+                    Long.class, invoiceAUuid, invoiceBUuid))
+                    .isEqualTo(1200000L);
+            assertThat(sql.queryForObject(
+                    "SELECT paid_amount_paise FROM rent_invoices WHERE id = ?",
+                    Long.class, winningInvoiceUuid))
+                    .isEqualTo(1200000L);
+            assertThat(sql.queryForObject(
+                    "SELECT status FROM rent_invoices WHERE id = ?",
+                    String.class, winningInvoiceUuid))
+                    .isEqualTo("PAID");
+            assertThat(sql.queryForObject(
+                    "SELECT paid_amount_paise FROM rent_invoices WHERE id = ?",
+                    Long.class, losingInvoiceUuid))
+                    .isEqualTo(0L);
+            assertThat(sql.queryForObject(
+                    "SELECT status FROM rent_invoices WHERE id = ?",
+                    String.class, losingInvoiceUuid))
+                    .isEqualTo("ISSUED");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     private Callable<MvcResult> confirmCall(
             String ownerAuth, String submissionId, String remarks, CyclicBarrier barrier) throws Exception {
         String body = objectMapper.writeValueAsString(Map.of("remarks", remarks));
         return () -> {
             barrier.await(10, TimeUnit.SECONDS);
             return mockMvc.perform(post("/payments/submissions/" + submissionId + "/confirm")
+                            .header("Authorization", ownerAuth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andReturn();
+        };
+    }
+
+    private Callable<MvcResult> submitPaymentCall(
+            String residentAccessToken,
+            String invoiceId,
+            String method,
+            int amount,
+            String utrReference,
+            String idempotencyKey,
+            CyclicBarrier barrier) throws Exception {
+        String body = objectMapper.writeValueAsString(Map.of(
+                "invoiceId", invoiceId,
+                "paymentMethod", method,
+                "amount", amount,
+                "utrReference", utrReference,
+                "idempotencyKey", idempotencyKey
+        ));
+        return () -> {
+            barrier.await(10, TimeUnit.SECONDS);
+            return mockMvc.perform(post("/payments/submissions")
+                            .header("Authorization", "Bearer " + residentAccessToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andReturn();
+        };
+    }
+
+    private Callable<MvcResult> recordManualPaymentCall(
+            String ownerAuth,
+            String invoiceId,
+            String method,
+            int amount,
+            String referenceNumber,
+            String idempotencyKey,
+            CyclicBarrier barrier) throws Exception {
+        String body = objectMapper.writeValueAsString(Map.of(
+                "invoiceId", invoiceId,
+                "paymentMethod", method,
+                "amount", amount,
+                "referenceNumber", referenceNumber,
+                "idempotencyKey", idempotencyKey
+        ));
+        return () -> {
+            barrier.await(10, TimeUnit.SECONDS);
+            return mockMvc.perform(post("/payments")
                             .header("Authorization", ownerAuth)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(body))
@@ -183,6 +413,10 @@ class ConcurrentPaymentConfirmationPostgresTest extends BookingFixtureSupport {
     }
 
     private String generateMonthlyInvoice(String ownerAuth, String propertyId, String residentUserId) throws Exception {
+        return findInvoiceIdByResident(generateMonthlyInvoices(ownerAuth, propertyId), residentUserId);
+    }
+
+    private JsonNode generateMonthlyInvoices(String ownerAuth, String propertyId) throws Exception {
         LocalDate currentMonth = LocalDate.now().withDayOfMonth(1);
         MvcResult genRes = mockMvc.perform(post("/invoices/generate-monthly")
                         .header("Authorization", ownerAuth)
@@ -194,8 +428,7 @@ class ConcurrentPaymentConfirmationPostgresTest extends BookingFixtureSupport {
                         ))))
                 .andExpect(status().isCreated())
                 .andReturn();
-        JsonNode generatedList = extractData(genRes).path("generatedInvoices");
-        return findInvoiceIdByResident(generatedList, residentUserId);
+        return extractData(genRes).path("generatedInvoices");
     }
 
     private String submitPayment(
