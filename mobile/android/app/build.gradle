@@ -1,4 +1,7 @@
 
+import java.net.URI
+import java.net.URISyntaxException
+
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
@@ -151,15 +154,58 @@ tasks.register('verifyReleaseSecurityConfig') {
                 "Provide an HTTPS production API URL."
             )
         }
-        if (!rawApiUrl.toLowerCase(Locale.ROOT).startsWith('https://')) {
+        def parsedUri
+        try {
+            parsedUri = new URI(rawApiUrl)
+        } catch (URISyntaxException ex) {
+            throw new GradleException(
+                "Release build blocked: EXPO_PUBLIC_API_BASE_URL is not a valid URI (${ex.message})."
+            )
+        }
+        if (parsedUri.scheme == null || !parsedUri.scheme.equalsIgnoreCase('https')) {
             throw new GradleException(
                 "Release build blocked: EXPO_PUBLIC_API_BASE_URL must use https:// in release builds (got non-HTTPS scheme)."
             )
         }
-        def lowerUrl = rawApiUrl.toLowerCase(Locale.ROOT)
-        if (lowerUrl.contains('localhost') || lowerUrl.contains('127.0.0.1') || lowerUrl.contains('10.0.2.2') || lowerUrl.contains('[::1]')) {
+        if (parsedUri.rawUserInfo != null) {
             throw new GradleException(
-                "Release build blocked: EXPO_PUBLIC_API_BASE_URL cannot point to localhost or a loopback address in release builds."
+                "Release build blocked: EXPO_PUBLIC_API_BASE_URL must not contain embedded credentials."
+            )
+        }
+        def host = parsedUri.host
+        if (host == null || host.trim().isEmpty()) {
+            throw new GradleException(
+                "Release build blocked: EXPO_PUBLIC_API_BASE_URL must specify a valid host."
+            )
+        }
+        def normalizedHost = host.toLowerCase(Locale.ROOT)
+        if (normalizedHost.startsWith('[') && normalizedHost.endsWith(']')) {
+            normalizedHost = normalizedHost.substring(1, normalizedHost.length() - 1)
+        }
+        normalizedHost = normalizedHost.replaceAll(/\.+$/, '')
+        def ipv4LoopbackPattern = ~/^127\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
+        def ipv6UnspecifiedPattern = ~/^0{1,4}(:0{1,4}){7}$/
+        def ipv6LoopbackPattern = ~/^0{1,4}(:0{1,4}){6}:0{0,3}1$/
+        def ipv4MappedIpv6LoopbackDottedPattern = ~/^(::ffff:|0{1,4}(:0{1,4}){4}:ffff:)127\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
+        def ipv4MappedIpv6LoopbackHexPattern = ~/^(::ffff:|0{1,4}(:0{1,4}){4}:ffff:)7f[0-9a-f]{2}:[0-9a-f]{1,4}$/
+        if (
+            normalizedHost.isEmpty() ||
+            normalizedHost == 'localhost' ||
+            normalizedHost.endsWith('.localhost') ||
+            normalizedHost == '10.0.2.2' ||
+            normalizedHost == '0.0.0.0' ||
+            normalizedHost == '::' ||
+            normalizedHost == '::1' ||
+            normalizedHost == '0:0:0:0:0:0:0:0' ||
+            normalizedHost == '0:0:0:0:0:0:0:1' ||
+            normalizedHost ==~ ipv4LoopbackPattern ||
+            normalizedHost ==~ ipv6UnspecifiedPattern ||
+            normalizedHost ==~ ipv6LoopbackPattern ||
+            normalizedHost ==~ ipv4MappedIpv6LoopbackDottedPattern ||
+            normalizedHost ==~ ipv4MappedIpv6LoopbackHexPattern
+        ) {
+            throw new GradleException(
+                "Release build blocked: EXPO_PUBLIC_API_BASE_URL cannot point to localhost or a loopback/unspecified address (${normalizedHost}) in release builds."
             )
         }
     }

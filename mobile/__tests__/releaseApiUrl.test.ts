@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import appConfigFactory from '../app.config';
 import {
   assertValidReleaseApiUrl,
@@ -150,5 +152,48 @@ describe('app.config.ts EAS production API URL guardrail', () => {
 
     const resolved = appConfigFactory(makeContext());
     expect(resolved.extra?.apiBaseUrl).toBe('http://localhost:8080/api/v1');
+  });
+});
+
+describe('build.gradle verifyReleaseSecurityConfig static guardrails', () => {
+  const buildGradlePath = path.resolve(__dirname, '../android/app/build.gradle');
+  const buildGradle = fs.readFileSync(buildGradlePath, 'utf8');
+
+  // Note: Groovy task logic is statically asserted here in Jest on Windows and
+  // executed end-to-end by Phase 5 Linux CI / EAS preReleaseBuild (REL-02).
+  it('parses EXPO_PUBLIC_API_BASE_URL with java.net.URI instead of substring matching', () => {
+    expect(buildGradle).toContain('import java.net.URI');
+    expect(buildGradle).toContain('import java.net.URISyntaxException');
+    expect(buildGradle).toContain('new URI(rawApiUrl)');
+    expect(buildGradle).toContain("parsedUri.scheme.equalsIgnoreCase('https')");
+    expect(buildGradle).toContain('parsedUri.rawUserInfo != null');
+    expect(buildGradle).not.toContain("lowerUrl.contains('localhost')");
+    expect(buildGradle).not.toContain("lowerUrl.contains('127.0.0.1')");
+    expect(buildGradle).not.toContain("lowerUrl.contains('10.0.2.2')");
+    expect(buildGradle).not.toContain("lowerUrl.contains('[::1]')");
+  });
+
+  it('rejects loopback, unspecified, and IPv4-mapped IPv6 loopback hosts on normalizedHost', () => {
+    expect(buildGradle).toContain("normalizedHost == 'localhost'");
+    expect(buildGradle).toContain("normalizedHost.endsWith('.localhost')");
+    expect(buildGradle).toContain("normalizedHost == '10.0.2.2'");
+    expect(buildGradle).toContain("normalizedHost == '0.0.0.0'");
+    expect(buildGradle).toContain("normalizedHost == '::'");
+    expect(buildGradle).toContain("normalizedHost == '::1'");
+    expect(buildGradle).toContain("normalizedHost == '0:0:0:0:0:0:0:0'");
+    expect(buildGradle).toContain("normalizedHost == '0:0:0:0:0:0:0:1'");
+    expect(buildGradle).toContain('ipv4LoopbackPattern');
+    expect(buildGradle).toContain('ipv4MappedIpv6LoopbackDottedPattern');
+    expect(buildGradle).toContain('ipv4MappedIpv6LoopbackHexPattern');
+    expect(buildGradle).toContain('7f[0-9a-f]{2}:[0-9a-f]{1,4}');
+  });
+
+  it('keeps preReleaseBuild dependency and all four GS_UPLOAD_* keystore checks intact', () => {
+    expect(buildGradle).toContain("tasks.register('verifyReleaseSecurityConfig')");
+    expect(buildGradle).toContain("dependsOn 'verifyReleaseSecurityConfig'");
+    expect(buildGradle).toContain('GS_UPLOAD_STORE_FILE');
+    expect(buildGradle).toContain('GS_UPLOAD_STORE_PASSWORD');
+    expect(buildGradle).toContain('GS_UPLOAD_KEY_ALIAS');
+    expect(buildGradle).toContain('GS_UPLOAD_KEY_PASSWORD');
   });
 });
