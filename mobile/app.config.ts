@@ -1,6 +1,7 @@
 ﻿import { ExpoConfig, ConfigContext } from 'expo/config';
 import fs from 'fs';
 import path from 'path';
+import { assertValidReleaseApiUrl } from './src/config/releaseApiUrl';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   // Support both local development and EAS cloud builds.
@@ -36,6 +37,23 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const authProvider =
     rawAuthProvider === 'firebase' ? 'firebase' : 'backend';
 
+  const resolvedApiBaseUrl =
+    process.env.EXPO_PUBLIC_API_BASE_URL?.trim() ||
+    config.extra?.apiBaseUrl;
+
+  const rawBuildProfile = runtimeEnv['EAS_BUILD_PROFILE'];
+  const buildProfile =
+    typeof rawBuildProfile === 'string'
+      ? rawBuildProfile.trim().toLowerCase()
+      : '';
+
+  const apiBaseUrl =
+    buildProfile === 'production'
+      ? assertValidReleaseApiUrl(
+          typeof resolvedApiBaseUrl === 'string' ? resolvedApiBaseUrl : undefined
+        )
+      : resolvedApiBaseUrl;
+
   return {
     ...config,
     name: config.name ?? 'GrihaSutra',
@@ -52,9 +70,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
     extra: {
       ...(config.extra ?? {}),
-      apiBaseUrl:
-        process.env.EXPO_PUBLIC_API_BASE_URL?.trim() ||
-        config.extra?.apiBaseUrl,
+      apiBaseUrl,
       authProvider,
       firebaseConfigured: hasGoogleServices,
     },
