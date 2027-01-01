@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, Shield, Lock, FileText, CheckCircle2 } from 'lucide-react';
+import { Building2, Shield, Lock, FileText, CheckCircle2, Trash2 } from 'lucide-react';
 
 export const Footer: React.FC = () => {
   return (
@@ -49,6 +49,12 @@ export const Footer: React.FC = () => {
                 </Link>
               </li>
               <li>
+                <Link to="/delete-account" className="hover:text-[#FF8C42] transition-colors flex items-center space-x-1.5">
+                  <Trash2 className="h-3.5 w-3.5 text-[#FF8C42]" />
+                  <span>Delete Account</span>
+                </Link>
+              </li>
+              <li>
                 <a href="/#security" className="hover:text-[#FF8C42] transition-colors flex items-center space-x-1.5">
                   <Shield className="h-3.5 w-3.5 text-[#FF8C42]" />
                   <span>Security Audit Matrix</span>
@@ -81,6 +87,7 @@ export const Footer: React.FC = () => {
           <div className="flex space-x-6 mt-4 sm:mt-0">
             <Link to="/privacy-policy" className="hover:text-[#FF8C42] transition-colors">Privacy Policy</Link>
             <Link to="/terms-and-conditions" className="hover:text-[#FF8C42] transition-colors">Terms of Service</Link>
+            <Link to="/delete-account" className="hover:text-[#FF8C42] transition-colors">Delete Account</Link>
             <Link to="/domain-setup" className="hover:text-[#FF8C42] transition-colors">Domain Configuration</Link>
           </div>
         </div>
