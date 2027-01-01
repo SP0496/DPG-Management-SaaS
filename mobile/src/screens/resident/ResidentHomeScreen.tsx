@@ -67,10 +67,10 @@ export function ResidentHomeScreen() {
   const complaints = () => nav.navigate('ResidentTabs', { screen: 'ResidentComplaints' });
   const paid = !bill && !!last && d?.outstandingBalance === 0;
   const rent = (
-    <View style={[t.card, overdue && { borderColor: '#DC2626' }]}>
+    <View style={[t.card, overdue && !verifying && { borderColor: '#DC2626' }]}>
       <View style={t.row}>
         <Text style={t.muted}>{bill ? 'Current Billing Month' : 'Rent'}</Text>
-        <Badge tone={overdue ? 'bad' : bill ? 'wait' : paid ? 'good' : 'info'}>
+        <Badge tone={verifying ? 'wait' : overdue ? 'bad' : bill ? 'wait' : paid ? 'good' : 'info'}>
           {verifying
             ? 'Verification Pending'
             : overdue
@@ -90,7 +90,7 @@ export function ResidentHomeScreen() {
           })}
         </Text>
       )}
-      <Text style={[t.amount, overdue && { color: colors.negative }]}>{money(bill?.balanceDue ?? d?.outstandingBalance)}</Text>
+      <Text style={[t.amount, overdue && !verifying && { color: colors.negative }]}>{money(bill?.balanceDue ?? d?.outstandingBalance)}</Text>
       <View style={t.row}>
         <Text style={t.muted}>
           {bill

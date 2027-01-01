@@ -394,6 +394,8 @@ export function MyPaymentsScreen() {
   const payable = (i: InvoiceItem) =>
     ['ISSUED', 'OVERDUE', 'PARTIALLY_PAID'].includes(i.status) && i.balanceDue > 0;
   const current = payableInvoices.find(payable) ?? invoices.find(payable);
+  const currentPending = current ? pending(current) : undefined;
+  const detailsPending = details ? pending(details) : undefined;
   const last = payments.find((p) => p.status === 'COMPLETED');
   const list = invoices.filter(
     (i) =>
@@ -414,21 +416,25 @@ export function MyPaymentsScreen() {
           <View style={t.row}>
             <Text style={t.muted}>Current Month Rent</Text>
             <Badge
-              tone={current.status === 'OVERDUE' ? 'bad' : 'wait'}
+              tone={currentPending ? 'wait' : current.status === 'OVERDUE' ? 'bad' : 'wait'}
               testID="rent-payment-status-label"
             >
-              {getResidentRentStatusLabel(current)}
+              {currentPending ? 'Verification Pending' : getResidentRentStatusLabel(current)}
             </Badge>
           </View>
           <Text testID="summary-billing-period" style={t.subheading}>
             {formatBillingPeriod(current)}
           </Text>
-          <Text style={[t.amount, current.status === 'OVERDUE' && { color: colors.negative }]}>{money(current.balanceDue)}</Text>
-          <Text style={t.muted}>Next due date: {date(current.dueDate)}</Text>
+          <Text style={[t.amount, current.status === 'OVERDUE' && !currentPending && { color: colors.negative }]}>{money(current.balanceDue)}</Text>
+          <Text style={t.muted}>
+            {currentPending && current.status === 'OVERDUE'
+              ? `Was due on ${date(current.dueDate)} · Payment under review`
+              : `Next due date: ${date(current.dueDate)}`}
+          </Text>
           <View style={compact ? t.list : t.row}>
             <View style={!compact && t.col}>
-              {pending(current) ? (
-                <Button onPress={() => setShow(pending(current))}>View Verification Status</Button>
+              {currentPending ? (
+                <Button onPress={() => setShow(currentPending)}>View Verification Status</Button>
               ) : (
                 <Button testID="pay-rent-button" onPress={() => setCheckout(current)}>
                   Pay Rent
@@ -485,12 +491,13 @@ export function MyPaymentsScreen() {
           (s) => s.invoiceId === i.id && s.status === 'CONFIRMED'
         );
         const payment = payments.find((p) => p.invoiceId === i.id && p.status === 'COMPLETED');
+        const itemPending = pending(i);
         return (
           <View key={i.id} style={t.card}>
             <View style={compact ? [t.list, { alignItems: 'flex-start' }] : t.row}>
               <Text style={t.title}>{i.invoiceNumber}</Text>
-              <Badge tone={i.status === 'PAID' ? 'good' : i.status === 'OVERDUE' ? 'bad' : 'wait'}>
-                {i.status.replace(/_/g, ' ')}
+              <Badge tone={itemPending ? 'wait' : i.status === 'PAID' ? 'good' : i.status === 'OVERDUE' ? 'bad' : 'wait'}>
+                {itemPending ? 'Verification Pending' : i.status.replace(/_/g, ' ')}
               </Badge>
             </View>
             <Pair label={formatBillingPeriod(i)}>{money(i.balanceDue)}</Pair>
@@ -519,7 +526,7 @@ export function MyPaymentsScreen() {
                       : 'Verification Pending'}
                 </Link>
               ))}
-            {payable(i) && !pending(i) && (
+            {payable(i) && !itemPending && (
               <Button testID={'pay-invoice-' + i.id} onPress={() => setCheckout(i)}>
                 Pay {money(i.balanceDue)}
               </Button>
@@ -540,7 +547,7 @@ export function MyPaymentsScreen() {
           title="Current Rent Details"
           close={() => setDetails(undefined)}
           footer={
-            payable(details) && !pending(details) ? (
+            payable(details) && !detailsPending ? (
               <Button
                 icon={<Wallet size={18} color="#fff" />}
                 onPress={() => {
@@ -559,11 +566,11 @@ export function MyPaymentsScreen() {
                 <Text style={t.small}>Billing Month</Text>
                 <Text style={t.title}>{formatBillingPeriod(details)}</Text>
               </View>
-              <Badge tone={details.status === 'OVERDUE' ? 'bad' : details.status === 'PAID' ? 'good' : 'wait'}>
-                {getResidentRentStatusLabel(details)}
+              <Badge tone={detailsPending ? 'wait' : details.status === 'OVERDUE' ? 'bad' : details.status === 'PAID' ? 'good' : 'wait'}>
+                {detailsPending ? 'Verification Pending' : getResidentRentStatusLabel(details)}
               </Badge>
             </View>
-            <Text style={[t.amount, details.status === 'OVERDUE' && { color: colors.negative }]}>
+            <Text style={[t.amount, details.status === 'OVERDUE' && !detailsPending && { color: colors.negative }]}>
               {money(details.balanceDue)}
             </Text>
             <View style={t.line} />
