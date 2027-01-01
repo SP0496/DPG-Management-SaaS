@@ -49,7 +49,7 @@ export function ManagementSearch({label,value,setValue,onSearch,testID}:{
   label:string; value:string; setValue:(value:string)=>void; onSearch:()=>void; testID?:string;
 }) {
   return <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
-    <View style={{flex:1}}>
+    <View style={{flex:1,minWidth:0}}>
       <AppInput hideLabel label={label} placeholder={label} value={value} onChangeText={setValue}
         onSubmitEditing={onSearch} returnKeyType="search" testID={testID && testID+'-input'}/>
     </View>

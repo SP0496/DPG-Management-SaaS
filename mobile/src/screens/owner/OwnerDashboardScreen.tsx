@@ -253,7 +253,7 @@ export const OwnerDashboardScreen: React.FC<{ navigation?: any }> = () => {
             style={[styles.attention, idx === list.length - 1 && styles.attentionLast]}
             onPress={() => navigation.navigate(a.route)}>
             <Ionicons name={a.icon} size={20} color={a.route === 'RentManagement' ? PALETTE.error : PALETTE.brand} />
-            <Text style={[TYPOGRAPHY.bodyMedium,{flex:1}]}>{a.label}</Text>
+            <Text style={[TYPOGRAPHY.bodyMedium,{flex:1,minWidth:0}]}>{a.label}</Text>
             <View style={[styles.countPill, a.route === 'RentManagement' && styles.countPillError]}>
               <Text style={[styles.countPillText, a.route === 'RentManagement' && styles.countPillTextError]}>{a.count}</Text>
             </View>
@@ -662,7 +662,7 @@ const styles = StyleSheet.create({
   trackFill: { height: 8, backgroundColor: PALETTE.success, borderRadius: 4 },
   attention: { flexDirection:'row', alignItems:'center', gap:12, paddingVertical:14, borderBottomWidth:StyleSheet.hairlineWidth, borderColor: PALETTE.secondary },
   attentionLast: { borderBottomWidth: 0 },
-  countPill: { backgroundColor: PALETTE.brandTint, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, minWidth: 26, alignItems: 'center' },
+  countPill: { flexShrink: 0, backgroundColor: PALETTE.brandTint, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, minWidth: 26, alignItems: 'center' },
   countPillError: { backgroundColor: PALETTE.errorTint },
   countPillText: { fontFamily: 'InterSemiBold', fontSize: 12, color: PALETTE.brandDark, fontVariant: ['tabular-nums'] },
   countPillTextError: { color: PALETTE.errorText },

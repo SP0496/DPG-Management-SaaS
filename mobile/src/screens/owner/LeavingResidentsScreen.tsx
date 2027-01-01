@@ -700,7 +700,7 @@ function VacancyCalendar({
         >
           <Ionicons name="chevron-back" size={20} color={PALETTE.primary} />
         </Pressable>
-        <Text style={TYPOGRAPHY.h3}>
+        <Text style={[TYPOGRAPHY.h3, { flex: 1, minWidth: 0, textAlign: 'center' }]}>
           {first.toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
         </Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Next month" onPress={() => move(1)}

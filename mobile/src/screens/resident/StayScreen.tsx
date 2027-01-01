@@ -18,7 +18,7 @@ import { pgApi } from '../../api/pgApi';
 import { BookingItem, StayDetails } from '../../types/domain';
 import { usePortalData } from '../../context/PortalDataContext';
 import { formatDateShort as date } from '../../utils/displayFormatters';
-import { ReceiptHeading, Page, Button, Link, Item, InfoBox, Badge, Pair, Sheet, Field, colors, money, t } from './TenantUI';
+import { ReceiptHeading, Page, Button, Link, Item, InfoBox, Badge, Pair, Sheet, Field, colors, money, t, useCompactLayout } from './TenantUI';
 import { KycDetails, PersonalInfo } from './ResidentProfileScreen';
 
 function paise(value: number) {
@@ -45,6 +45,7 @@ export function StayScreen({
   const [error, setError] = useState('');
   const [sheet, setSheet] = useState<'edit' | 'kyc' | 'receipt' | 'joiningReceipt' | 'instructions'>();
   const [justSubmittedNotice, setJustSubmittedNotice] = useState(false);
+  const compact = useCompactLayout();
   const booking = bookings.find((b) => b.id === bookingId);
   const r = assignedRoom?.bookingId === bookingId ? assignedRoom : null;
   useEffect(() => {
@@ -97,9 +98,11 @@ export function StayScreen({
         : booking.status.replace('_', ' ');
   const accommodation = (
     <View style={t.card}>
-      <View style={t.row}>
-        <View style={t.icon}><Building2 color={colors.link} size={20} /></View>
-        <Text style={[t.title, t.col]}>{r?.propertyName ?? d.accommodation?.propertyName ?? 'Stay Details'}</Text>
+      <View style={compact ? { gap: 10, alignItems: 'flex-start' } : t.row}>
+        <View style={[t.row, { justifyContent: 'flex-start', flex: compact ? undefined : 1, minWidth: 0 }]}>
+          <View style={t.icon}><Building2 color={colors.link} size={20} /></View>
+          <Text style={[t.title, { flexShrink: 1, minWidth: 0 }]}>{r?.propertyName ?? d.accommodation?.propertyName ?? 'Stay Details'}</Text>
+        </View>
         <Badge>{status}</Badge>
       </View>
       {r && (
