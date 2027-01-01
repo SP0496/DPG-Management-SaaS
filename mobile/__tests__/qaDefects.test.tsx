@@ -351,7 +351,7 @@ describe('Phase 3 QA defects regressions (QA-01, QA-03, QA-04, QA-05)', () => {
     expect(badge).toBeTruthy();
     // On compact 320/1.5, the accommodation card header stacks vertically (not side-by-side row).
     let cardHeader = title.parent;
-    while (cardHeader && !cardHeader.findAll((node) => node === badge).length) {
+    while (cardHeader && !cardHeader.findAll((node: unknown) => node === badge).length) {
       cardHeader = cardHeader.parent;
     }
     expect(cardHeader).toBeTruthy();
