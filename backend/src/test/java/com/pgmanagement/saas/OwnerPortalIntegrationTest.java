@@ -70,6 +70,32 @@ class OwnerPortalIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void dashboardCountsNoticeGivenBookingAsActiveStay() throws Exception {
+        AuthSession owner = authenticateAllowlistedOwnerOne();
+        String propId = createProperty(owner, "Notice Stay PG", "Bengaluru", 5, 3, 200);
+        String roomId = createRoom(owner, propId, "101", 1, "SINGLE", 12000);
+        String bedId = addBed(owner, roomId, "101-A");
+        JsonNode resident = onboardResident(owner, "+919845001299", "Asha Menon");
+        String bookingId = createBooking(owner, resident.path("userId").asText(), bedId, 12000);
+
+        mockMvc.perform(patch("/bookings/" + bookingId + "/notice")
+                        .header("Authorization", "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "expectedCheckOutDate", LocalDate.now().plusDays(15).toString()
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status", is("NOTICE_GIVEN")));
+
+        mockMvc.perform(get("/owners/dashboard")
+                        .header("Authorization", "Bearer " + owner.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.occupiedBeds", is(1)))
+                .andExpect(jsonPath("$.data.activeBookings", is(1)))
+                .andExpect(jsonPath("$.data.noticeGivenCount", is(1)));
+    }
+
+    @Test
     void supportsMultiplePropertiesPaginationSearchAndFloorOccupancy() throws Exception {
         AuthSession owner = authenticateAllowlistedOwnerOne();
 

@@ -113,7 +113,9 @@ public class OwnerDashboardService {
 
         Map<UUID, Booking> bookingMap = bookings.stream()
                 .collect(Collectors.toMap(Booking::getId, Function.identity()));
-        long activeBookings = bookings.stream().filter(b -> b.getStatus() == BookingStatus.ACTIVE).count();
+        long activeBookings = bookings.stream()
+                .filter(b -> b.getStatus() == BookingStatus.ACTIVE || b.getStatus() == BookingStatus.NOTICE_GIVEN)
+                .count();
         long noticeGivenCount = bookings.stream().filter(b -> b.getStatus() == BookingStatus.NOTICE_GIVEN).count();
 
         var complaintCounts = complaintRepository.dashboardCounts(ownerId, propertyId);
