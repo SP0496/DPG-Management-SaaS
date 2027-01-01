@@ -48,6 +48,12 @@ public interface BookingRepository extends JpaRepository<Booking, UUID> {
 
     boolean existsByResidentIdAndStatusIn(UUID residentId, Collection<BookingStatus> statuses);
 
+    boolean existsByOwnerIdAndStatusIn(UUID ownerId, Collection<BookingStatus> statuses);
+
+    List<Booking> findAllByOwnerIdAndStatus(UUID ownerId, BookingStatus status);
+
+    List<Booking> findAllByResidentIdAndStatus(UUID residentId, BookingStatus status);
+
     boolean existsByBedIdAndStatusIn(UUID bedId, Collection<BookingStatus> statuses);
 
     boolean existsByBedId(UUID bedId);

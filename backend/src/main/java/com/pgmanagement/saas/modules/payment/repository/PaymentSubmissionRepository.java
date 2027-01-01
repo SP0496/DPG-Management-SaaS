@@ -37,4 +37,8 @@ public interface PaymentSubmissionRepository extends JpaRepository<PaymentSubmis
     long countByOwnerIdAndStatus(UUID ownerId, PaymentSubmissionStatus status);
 
     long countByOwnerIdAndPropertyIdAndStatus(UUID ownerId, UUID propertyId, PaymentSubmissionStatus status);
+
+    boolean existsByResidentIdAndStatus(UUID residentId, PaymentSubmissionStatus status);
+
+    boolean existsByOwnerIdAndStatus(UUID ownerId, PaymentSubmissionStatus status);
 }

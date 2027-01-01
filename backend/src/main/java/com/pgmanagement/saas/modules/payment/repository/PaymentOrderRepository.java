@@ -49,5 +49,11 @@ public interface PaymentOrderRepository extends JpaRepository<PaymentOrder, UUID
     boolean existsByInvoiceIdAndProviderClosedFalseAndStatusIn(
             UUID invoiceId, Collection<GatewayPaymentStatus> statuses);
 
+    boolean existsByResidentIdAndProviderClosedFalseAndStatusIn(
+            UUID residentId, Collection<GatewayPaymentStatus> statuses);
+
+    boolean existsByOwnerIdAndProviderClosedFalseAndStatusIn(
+            UUID ownerId, Collection<GatewayPaymentStatus> statuses);
+
     List<PaymentOrder> findAllByStatusInOrderByCreatedAtAsc(Collection<GatewayPaymentStatus> statuses);
 }

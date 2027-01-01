@@ -70,4 +70,10 @@ public interface InvoiceRepository extends JpaRepository<RentInvoice, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM RentInvoice i WHERE i.id = :id")
     Optional<RentInvoice> findByIdForUpdate(@Param("id") UUID id);
+
+    @Query("SELECT COUNT(i) > 0 FROM RentInvoice i WHERE i.residentId = :residentId AND i.status IN :statuses AND i.totalAmount > i.paidAmount")
+    boolean existsOpenUnpaidByResidentId(@Param("residentId") UUID residentId, @Param("statuses") Collection<InvoiceStatus> statuses);
+
+    @Query("SELECT COUNT(i) > 0 FROM RentInvoice i WHERE i.ownerId = :ownerId AND i.status IN :statuses AND i.totalAmount > i.paidAmount")
+    boolean existsOpenUnpaidByOwnerId(@Param("ownerId") UUID ownerId, @Param("statuses") Collection<InvoiceStatus> statuses);
 }

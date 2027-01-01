@@ -64,4 +64,10 @@ public class User extends BaseAuditEntity {
 
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Column(name = "deletion_reason", length = 250)
+    private String deletionReason;
 }

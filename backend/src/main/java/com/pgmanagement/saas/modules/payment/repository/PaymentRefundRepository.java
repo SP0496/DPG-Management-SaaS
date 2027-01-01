@@ -23,4 +23,8 @@ public interface PaymentRefundRepository extends JpaRepository<PaymentRefund, UU
 
     List<PaymentRefund> findAllByOwnerIdAndStatusIn(UUID ownerId, Collection<RefundStatus> statuses);
 
+    boolean existsByOwnerIdAndStatusIn(UUID ownerId, Collection<RefundStatus> statuses);
+
+    boolean existsByResidentIdAndStatusIn(UUID residentId, Collection<RefundStatus> statuses);
+
 }
