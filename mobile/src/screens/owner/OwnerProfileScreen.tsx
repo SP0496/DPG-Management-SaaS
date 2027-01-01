@@ -16,6 +16,7 @@ import { AppScreen } from '../../components/AppScreen';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { SectionHeader } from '../../components/SectionHeader';
 import { SecuritySettingsSection } from '../../components/SecuritySettingsSection';
+import { DeleteAccountModal } from '../../components/DeleteAccountModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { usePortalData } from '../../context/PortalDataContext';
@@ -23,7 +24,7 @@ import { SPACING, TYPOGRAPHY } from '../../theme/tokens';
 
 export const OwnerProfileScreen: React.FC = () => {
   const requestLogout = React.useContext(LogoutPrompt);
-  const { user, updateAccountFullName } = useAuth();
+  const { user, updateAccountFullName, deleteAccount } = useAuth();
   const navigation = useNavigation<BottomTabNavigationProp<OwnerTabParamList,'OwnerProfile'>>();
   const route = useRoute<RouteProp<OwnerTabParamList,'OwnerProfile'>>();
   const [name,setName] = useState(user?.fullName ?? '');
@@ -35,6 +36,7 @@ export const OwnerProfileScreen: React.FC = () => {
   },[route.params?.action,navigation]);
   const [repeatDays, setRepeatDays] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [photoFailed, setPhotoFailed] = useState(false);
   useEffect(() => { setPhotoFailed(false); }, [user?.profilePhotoUrl]);
   const {
@@ -242,6 +244,32 @@ export const OwnerProfileScreen: React.FC = () => {
       </AppCard>
       {savedNotice && <Text accessibilityRole="alert" style={TYPOGRAPHY.bodyMedium}>{savedNotice}</Text>}
       <SecuritySettingsSection />
+      <AppCard style={[styles.card, styles.dangerCard]}>
+        <Text style={[TYPOGRAPHY.h2, styles.dangerTitle]}>Danger Zone</Text>
+        <Text style={TYPOGRAPHY.caption}>
+          Permanently delete and anonymize your owner account. Active stays, unpaid invoices, or
+          unsettled payments must be resolved first.
+        </Text>
+        <Pressable
+          testID="owner-delete-account-button"
+          accessibilityRole="button"
+          accessibilityLabel="Delete Account"
+          onPress={() => setDeleteModalOpen(true)}
+          style={({ pressed }) => [styles.deleteButton, pressed && styles.deleteButtonPressed]}
+        >
+          <Ionicons name="trash-outline" size={18} color={PALETTE.error} />
+          <Text style={styles.deleteButtonText}>Delete Account</Text>
+        </Pressable>
+      </AppCard>
+      <DeleteAccountModal
+        visible={deleteModalOpen}
+        roleLabel="Owner"
+        onCancel={() => setDeleteModalOpen(false)}
+        onConfirm={async (reason) => {
+          await deleteAccount(reason);
+          setDeleteModalOpen(false);
+        }}
+      />
       </OwnerDetail>}
     </AppScreen>
   );
@@ -251,5 +279,22 @@ const styles = StyleSheet.create({
   avatar: { width: 72, height: 72, backgroundColor: PALETTE.brandTint, borderRadius: 36, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarPhoto: { width: '100%', height: '100%' },
   card: { gap: SPACING.sm },
-  rowBetween: { minHeight:48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowBetween: { minHeight:48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: SPACING.sm },
+  dangerCard: { borderColor: PALETTE.errorBorder, backgroundColor: PALETTE.errorSurface },
+  dangerTitle: { color: PALETTE.errorText },
+  deleteButton: {
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: PALETTE.errorBorder,
+    backgroundColor: PALETTE.neutral,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+  },
+  deleteButtonPressed: { backgroundColor: PALETTE.errorTint },
+  deleteButtonText: { fontSize: 15, fontFamily: 'InterBold', color: PALETTE.error },
 });

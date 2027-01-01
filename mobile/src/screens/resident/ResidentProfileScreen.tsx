@@ -17,6 +17,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../context/AuthContext';
 import { usePortalData } from '../../context/PortalDataContext';
 import { SecuritySettingsSection } from '../../components/SecuritySettingsSection';
+import { DeleteAccountModal } from '../../components/DeleteAccountModal';
 import { NotificationItem } from '../../types/domain';
 import { formatDateShort as date } from '../../utils/displayFormatters';
 import {
@@ -389,7 +390,7 @@ export function KycDetails({ close }: { close: () => void }) {
   );
 }
 export function SettingsScreen() {
-  const { user } = useAuth();
+  const { user, deleteAccount } = useAuth();
   const {
     notificationPreferences: p,
     updateNotificationPreferences,
@@ -398,6 +399,7 @@ export function SettingsScreen() {
     fetchNotificationPreferences,
   } = usePortalData();
   const [sheet, setSheet] = useState<'edit' | 'preferences'>();
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [draft, setDraft] = useState({
     dueRemindersEnabled: p?.dueRemindersEnabled ?? true,
     overdueRemindersEnabled: p?.overdueRemindersEnabled ?? true,
@@ -486,6 +488,29 @@ export function SettingsScreen() {
           Property assignments, monthly rent, security deposit agreements, and verified payment records are managed by your PG owner and cannot be altered here.
         </Text>
       </View>
+      <View style={[t.card, { borderColor: '#FECACA', backgroundColor: '#FEF2F2' }]}>
+        <Text style={[t.title, { color: '#991B1B' }]}>Danger Zone</Text>
+        <Text style={t.small}>
+          Permanently delete and anonymize your resident account. Active stays, unpaid invoices, or
+          unsettled deposits must be resolved first.
+        </Text>
+        <Button
+          danger
+          testID="resident-delete-account-button"
+          onPress={() => setDeleteModalOpen(true)}
+        >
+          Delete Account
+        </Button>
+      </View>
+      <DeleteAccountModal
+        visible={deleteModalOpen}
+        roleLabel="Resident"
+        onCancel={() => setDeleteModalOpen(false)}
+        onConfirm={async (reason) => {
+          await deleteAccount(reason);
+          setDeleteModalOpen(false);
+        }}
+      />
       {sheet === 'edit' && <PersonalInfo close={() => setSheet(undefined)} />}
       {sheet === 'preferences' && (
         <Sheet
