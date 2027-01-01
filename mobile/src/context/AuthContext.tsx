@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { ApiClientError, registerApiAuthHooks } from '../api/apiClient';
 import {
+  deleteMyAccount,
   fetchCurrentBackendUser,
   logoutBackendSession,
   requestBackendOtp,
@@ -24,7 +25,7 @@ import {
   loadStoredAuthSession,
   saveStoredAuthSession,
 } from '../services/sessionStorage';
-import { unregisterFcmDeviceToken } from '../services/fcmNotifications';
+import { resetFcmRegistrationState, unregisterFcmDeviceToken } from '../services/fcmNotifications';
 import { clearAllLocalSecurity } from '../services/appSecurityService';
 import { AuthSessionData, AuthUser } from '../types/domain';
 import { isValidIndianMobile, isValidOtp } from '../utils/validation';
@@ -51,6 +52,7 @@ interface AuthContextValue {
   verifyOtp: (otp: string) => Promise<boolean>;
   updateAccountFullName: (fullName: string) => Promise<AuthUser>;
   signOut: () => Promise<void>;
+  deleteAccount: (reason?: string) => Promise<void>;
 }
 
 const RESEND_COUNTDOWN_SECONDS = 30;
@@ -402,6 +404,31 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   }, [wipeLocalSession]);
 
+  const deleteAccount = useCallback(
+    async (reason?: string): Promise<void> => {
+      setIsSubmitting(true);
+      try {
+        await deleteMyAccount(reason);
+        // Backend already deletes device_tokens atomically; avoid calling deactivateDeviceToken with a revoked JWT.
+        resetFcmRegistrationState();
+        if (!isBackendOtpAuthEnabled()) {
+          try {
+            const { signOutFirebaseAuth } = getFirebasePhoneAuthModule();
+            await signOutFirebaseAuth();
+          } catch {
+            // Proceeding with local session wipe after backend deletion succeeded
+          }
+        }
+        await wipeLocalSession();
+        await clearAllLocalSecurity();
+        setAuthError(null);
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [wipeLocalSession]
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -419,6 +446,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         verifyOtp,
         updateAccountFullName,
         signOut,
+        deleteAccount,
       }}
     >
       {children}

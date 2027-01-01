@@ -408,6 +408,7 @@ describe('Fingerprint, Face Lock and App PIN Authentication Suite', () => {
         verifyOtp: jest.fn(),
         updateAccountFullName: jest.fn(),
         signOut: jest.fn(),
+        deleteAccount: jest.fn(),
       });
       const reqSpy = jest.spyOn(pinRecoveryAuth, 'requestPinRecoveryOtp').mockResolvedValue({
         provider: 'backend',

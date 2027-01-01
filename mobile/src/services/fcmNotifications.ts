@@ -133,6 +133,13 @@ export function subscribeNotificationOpens(openInbox: () => void) {
   }
 }
 
+export function resetFcmRegistrationState(): void {
+  sessionVersion++;
+  syncInFlight = null;
+  lastSyncedUserTokenKey = null;
+  lastRegisteredToken = null;
+}
+
 export async function unregisterFcmDeviceToken(): Promise<void> {
   sessionVersion++;
   syncInFlight = null;

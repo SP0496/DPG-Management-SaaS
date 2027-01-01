@@ -75,6 +75,14 @@ export async function updateMyAccountName(fullName: string): Promise<AuthUser> {
   });
 }
 
+export async function deleteMyAccount(reason?: string): Promise<void> {
+  const trimmed = reason?.trim();
+  await apiRequest<void>('/users/me', {
+    method: 'DELETE',
+    ...(trimmed ? { body: { reason: trimmed.slice(0, 250) } } : {}),
+  });
+}
+
 export async function logoutBackendSession(refreshToken: string | null): Promise<void> {
   if (!refreshToken) return;
   try {
