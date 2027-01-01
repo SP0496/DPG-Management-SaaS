@@ -1,6 +1,8 @@
 import { useFonts } from 'expo-font';
 import React from 'react';
+import { useIsFocused } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { StatusBar } from 'expo-status-bar';
 import { ResidentTabNavigator, ResidentTabParamList } from './ResidentTabNavigator';
 import { PaymentHistoryScreen } from '../screens/resident/PaymentHistoryScreen';
 import { FoodMenuScreen } from '../screens/resident/FoodMenuScreen';
@@ -19,12 +21,28 @@ export type ResidentStackParamList = {
   Stay: { bookingId: string; view: 'Notice' | 'Deposit' | 'Settlement' | 'Agreement' | 'History' };
 };
 const Stack = createNativeStackNavigator<ResidentStackParamList>();
+function FocusedLightHeaderStatusBar() {
+  const focused = useIsFocused();
+  if (!focused) return null;
+  return <StatusBar style="dark" backgroundColor="#fff" />;
+}
+
 export function ResidentNavigator() {
   useFonts({
     TenantMono: require('@expo-google-fonts/source-code-pro/500Medium/SourceCodePro_500Medium.ttf'),
   });
   return (
     <Stack.Navigator
+      screenLayout={({ route, children }) =>
+        route.name === 'ResidentTabs' ? (
+          children
+        ) : (
+          <>
+            <FocusedLightHeaderStatusBar />
+            {children}
+          </>
+        )
+      }
       screenOptions={{
         headerStyle: { backgroundColor: '#fff' },
         headerTintColor: colors.ink,

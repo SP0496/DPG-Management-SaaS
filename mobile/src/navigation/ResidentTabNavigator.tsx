@@ -1,7 +1,8 @@
 import React from 'react';
 import { TouchableOpacity, Text, Image, View, useWindowDimensions } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { DrawerActions } from '@react-navigation/native';
+import { DrawerActions, useIsFocused } from '@react-navigation/native';
+import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
 import { ResidentComplaintsScreen } from '../screens/resident/ResidentComplaintsScreen';
@@ -85,18 +86,37 @@ export type ResidentTabParamList = {
 
 const Tab = createBottomTabNavigator<ResidentTabParamList>();
 
+function FocusedStatusBar({ dark }: { dark: boolean }) {
+  const focused = useIsFocused();
+  if (!focused) return null;
+  return (
+    <StatusBar
+      style={dark ? 'light' : 'dark'}
+      backgroundColor={dark ? colors.primary : '#fff'}
+    />
+  );
+}
+
 export const ResidentTabNavigator: React.FC = () => {
   const { assignedRoom, residentDashboard } = usePortalData();
   const room = assignedRoom ?? residentDashboard?.assignedRoom;
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale < 350;
+  const isDarkHeader = (routeName: string) =>
+    routeName === 'ResidentHome' && !!room && !residentDashboard?.overdueInvoicesCount &&
+    residentDashboard?.outstandingBalance !== 0;
   return (
     <Tab.Navigator
+      screenLayout={({ route, children }) => (
+        <>
+          <FocusedStatusBar dark={isDarkHeader(route.name)} />
+          {children}
+        </>
+      )}
       screenOptions={({ route, navigation }) => {
         const home = route.name === 'ResidentHome';
-        const dark = home && !!room && !residentDashboard?.overdueInvoicesCount &&
-          residentDashboard?.outstandingBalance !== 0;
+        const dark = isDarkHeader(route.name);
         const showProperty = !!room && !home && route.name !== 'MyRoom';
         const foreground = dark ? '#fff' : colors.ink;
         return {
