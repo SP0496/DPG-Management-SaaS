@@ -30,7 +30,7 @@ export function PhoneAuthLayout({ title, subtitle, onBack, backDisabled, childre
               </Pressable>
             )}
             <View style={[styles.column, { paddingTop: compact ? 8 : 22 }]}>
-              <View style={[styles.logo, !light && styles.logoBadge]} testID="auth-logo-frame">
+              <View style={styles.logo} testID="auth-logo-frame">
                 <Image source={tenant ? tenantLogo : ownerLogo} resizeMode="contain" style={styles.image}
                   accessibilityLabel="GrihaSutra" testID="login-brand-logo" />
               </View>
@@ -90,7 +90,6 @@ const styles = StyleSheet.create({
   column: { maxWidth: 440, width: '100%', alignSelf: 'center' },
   heading: { marginBottom: 20 },
   logo: { width: '100%', maxWidth: 220, aspectRatio: 4, alignSelf: 'center' },
-  logoBadge: { backgroundColor: '#FFFFFF', borderRadius: 16, paddingHorizontal: 16, paddingVertical: 8 },
   image: { width: '100%', height: '100%' },
   tagline: { textAlign: 'center', marginTop: 8 },
   title: { color: PALETTE.primary, fontSize: 26, letterSpacing: -0.7, fontFamily: 'InterBold' },

@@ -223,7 +223,7 @@ describe('Phase 3 QA defects regressions (QA-01, QA-03, QA-04, QA-05)', () => {
     });
   });
 
-  it('QA-05: frames auth logo in a crisp white pill on indigo Owner and Tenant masthead headers', () => {
+  it('QA-05: renders white-wordmark auth logo directly on indigo Owner and Tenant masthead headers (no white washout pill)', () => {
     const ownerScreen = render(
       <SafeAreaProvider initialMetrics={safeMetrics}>
         <PhoneAuthLayout title="Welcome Back" subtitle="Sign in">
@@ -231,12 +231,12 @@ describe('Phase 3 QA defects regressions (QA-01, QA-03, QA-04, QA-05)', () => {
         </PhoneAuthLayout>
       </SafeAreaProvider>
     );
-    expect(StyleSheet.flatten(ownerScreen.getByTestId('auth-logo-frame').props.style)).toMatchObject({
-      backgroundColor: '#FFFFFF',
-      borderRadius: 16,
+    const ownerLogoStyle = StyleSheet.flatten(ownerScreen.getByTestId('auth-logo-frame').props.style);
+    expect(ownerLogoStyle).toMatchObject({
       maxWidth: 220,
       aspectRatio: 4,
     });
+    expect(ownerLogoStyle.backgroundColor).toBeUndefined();
     expect(ownerScreen.getByTestId('login-brand-logo').props.accessibilityLabel).toBe('GrihaSutra');
     expect(StatusBar).toHaveBeenCalledWith(expect.objectContaining({ style: 'light' }), undefined);
     ownerScreen.unmount();
@@ -248,9 +248,7 @@ describe('Phase 3 QA defects regressions (QA-01, QA-03, QA-04, QA-05)', () => {
         </PhoneAuthLayout>
       </SafeAreaProvider>
     );
-    expect(StyleSheet.flatten(mastheadScreen.getByTestId('auth-logo-frame').props.style)).toMatchObject({
-      backgroundColor: '#FFFFFF',
-    });
+    expect(StyleSheet.flatten(mastheadScreen.getByTestId('auth-logo-frame').props.style).backgroundColor).toBeUndefined();
     mastheadScreen.unmount();
 
     const lightTenantScreen = render(

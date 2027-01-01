@@ -17,9 +17,11 @@ import AlertTriangle from 'lucide-react-native/icons/triangle-alert';
 import User from 'lucide-react-native/icons/user';
 import LogOut from 'lucide-react-native/icons/log-out';
 import Menu from 'lucide-react-native/icons/menu';
+import { StatusBar } from 'expo-status-bar';
 import {
   DrawerContentComponentProps,
   DrawerNavigationProp,
+  useDrawerStatus,
 } from '@react-navigation/drawer';
 import { DrawerActions } from '@react-navigation/native';
 import type { ResidentTabParamList } from '../navigation/ResidentTabNavigator';
@@ -249,6 +251,7 @@ export function ResidentDrawerContent(props: DrawerContentComponentProps) {
   const currentRouteName = tabs?.routes[tabs.index ?? 0]?.name ?? 'ResidentHome';
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const drawerStatus = useDrawerStatus();
   const compact = width / fontScale < 350;
 
   // Compute badge counts from resident dashboard data
@@ -367,6 +370,9 @@ export function ResidentDrawerContent(props: DrawerContentComponentProps) {
 
   return (
     <View style={[styles.safeArea, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      {drawerStatus === 'open' && (
+        <StatusBar style="light" backgroundColor={RESIDENT_DRAWER_COLORS.primary} />
+      )}
       <ScrollView style={styles.container}>
         {/* Header with Brand & Resident Info */}
         <View style={styles.header}>

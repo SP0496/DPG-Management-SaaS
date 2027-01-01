@@ -1,7 +1,12 @@
 ﻿import { ExpoConfig, ConfigContext } from 'expo/config';
 import fs from 'fs';
 import path from 'path';
-import { assertValidReleaseApiUrl } from './src/config/releaseApiUrl';
+
+// Load CommonJS helper directly so @expo/config and npx expo start resolve it without TS hooks.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { assertValidReleaseApiUrl } = require('./src/config/releaseApiUrl.cjs') as {
+  assertValidReleaseApiUrl: (rawUrl: string | undefined) => string;
+};
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   // Support both local development and EAS cloud builds.

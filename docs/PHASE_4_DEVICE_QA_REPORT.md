@@ -191,3 +191,13 @@ Full dump archived outside Git at `scratch/phase4/p4_device_logcat.log` (`5,369,
 
 - Real Android 16 signed-in walkthrough (**Owner + Residents A/B/C + Throwaway**), **`QA-02`**, **`QA-03`**, **`QA-04` header**, **`ACCT-02` (`409` blocker + `DELETE` happy-path + `401` invalidation)**, **14 authenticated matrix captures (`320/1.0..430/1.5`)**, **`0` app crashes / `0` `removeViewAt` / `0` `ReactNativeJS` errors**, **`typecheck` (`0` errors)**, **`27/27` Jest (`195/195`)**, and **`130/130` H2 backend tests** all **PASS**.
 - **Conditional** due to **DEFECT-P4-01** (`app.config.ts` extensionless `.ts` import breaking `expo start`), **DEFECT-P4-02** (`QA-05` white-on-white `"GrihaSutra"` wordmark inside `#FFFFFF` pill), and Docker-gated PG16 Testcontainers / 16 KB runtime checks deferred to Phase 5.
+
+---
+
+## 10. Post-QA Fixes Applied (Phase 4 Closeout)
+
+- **`DEFECT-P4-01` (Fixed):** Extracted the release API URL validator into native CommonJS `mobile/src/config/releaseApiUrl.cjs`; updated `mobile/app.config.ts` to `require('./src/config/releaseApiUrl.cjs')` and `mobile/src/config/releaseApiUrl.ts` to re-export typed wrappers. Verified `npx expo config --type public` exits `0` with no preload hook.
+- **`DEFECT-P4-02` (Fixed):** Recolored pure dark `"Kendra"` and `"Tenant"` subtitle pixels (`other: 0` histogram) in `mobile/assets/kendra-brand.png` and `mobile/assets/tenant-brand.png` to crisp `#FFFFFF` (alpha preserved), removed the white washout pill in `PhoneAuthLayout.tsx`, and visually verified crisp contrast on `#635BFF` indigo previews. Updated `qaDefects.test.tsx` `QA-05` assertion.
+- **`OBS-P4-04` (Fixed):** Added conditional `<StatusBar style="light" backgroundColor={RESIDENT_DRAWER_COLORS.primary} />` when `useDrawerStatus() === 'open'` in `mobile/src/components/ResidentDrawerContent.tsx`.
+- **Verification:** `npx expo config --type public` (exit `0`), `mobile` `typecheck` (exit `0`), targeted Jest `6/6` suites (`89/89` tests passed).
+- **Updated Status:** All code defects (`DEFECT-P4-01`, `DEFECT-P4-02`, `OBS-P4-04`) resolved and verified; Docker-gated PG16 `V15`/Testcontainers and 16 KB runtime remain scoped for Phase 5 (`REL-02..04`).
