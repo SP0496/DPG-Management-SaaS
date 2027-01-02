@@ -15,6 +15,7 @@ import com.pgmanagement.saas.modules.notification.repository.NotificationDispatc
 import com.pgmanagement.saas.modules.notification.repository.NotificationPreferenceRepository;
 import com.pgmanagement.saas.modules.notification.repository.NotificationRepository;
 import com.pgmanagement.saas.modules.users.entity.Role;
+import com.pgmanagement.saas.shared.exception.ConflictException;
 import com.pgmanagement.saas.shared.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -233,6 +234,11 @@ public class NotificationService {
                         .token(tokenValue)
                         .createdAt(now)
                         .build());
+
+        // An active token stays with its account. It can move only after that account releases it.
+        if (token.getUserId() != null && !token.getUserId().equals(userId) && token.isActive()) {
+            throw new ConflictException("This device token is already in use");
+        }
 
         token.setUserId(userId);
         token.setPlatform(request.getPlatform() != null ? request.getPlatform() : DevicePlatform.ANDROID);

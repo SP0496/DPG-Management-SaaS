@@ -5,6 +5,7 @@ import { pgApi } from '../api/pgApi';
 type MessagingModule = () => {
   requestPermission?: () => Promise<number>;
   getToken?: () => Promise<string>;
+  deleteToken?: () => Promise<void>;
   onNotificationOpenedApp?: (cb: () => void) => () => void;
   getInitialNotification?: () => Promise<unknown>;
   onMessage?: (cb: (remoteMessage: { data?: Record<string, string> }) => void) => () => void;
@@ -29,7 +30,12 @@ function resolveMessagingModule(): MessagingModule | null {
   }
 }
 
-async function registerTokenSafely(token: string, userId?: string): Promise<void> {
+async function registerTokenSafely(
+  token: string,
+  userId?: string,
+  messaging?: ReturnType<MessagingModule>,
+): Promise<void> {
+  const version = sessionVersion;
   const userTokenKey = `${userId ?? 'anon'}:${token}`;
   if (lastSyncedUserTokenKey === userTokenKey) {
     return;
@@ -43,9 +49,14 @@ async function registerTokenSafely(token: string, userId?: string): Promise<void
     await registration;
     lastSyncedUserTokenKey = userTokenKey;
   } catch (error) {
-    // Switching accounts on one device or concurrent registration can hit unique token constraint
+    // 409: the token still belongs to another account. Get a new one and register it once.
     if (error instanceof ApiClientError && error.status === 409) {
-      lastSyncedUserTokenKey = userTokenKey;
+      if (!messaging?.deleteToken || version !== sessionVersion) return;
+      await messaging.deleteToken();
+      const fresh = await messaging.getToken?.();
+      if (!fresh || version !== sessionVersion) return;
+      lastRegisteredToken = fresh;
+      await registerTokenSafely(fresh, userId);
       return;
     }
     throw error;
@@ -75,8 +86,8 @@ export async function syncFcmDeviceToken(userId?: string): Promise<string | null
       const token = await messaging.getToken?.();
       if (version !== sessionVersion || !token) return null;
       lastRegisteredToken = token;
-      await registerTokenSafely(token, userId);
-      return token;
+      await registerTokenSafely(token, userId, messaging);
+      return lastRegisteredToken;
     } catch {
       return null;
     } finally {
@@ -150,4 +161,10 @@ export async function unregisterFcmDeviceToken(): Promise<void> {
   const tok = lastRegisteredToken;
   lastRegisteredToken = null;
   await pgApi.deactivateDeviceToken(tok).catch(() => undefined);
+  // Also invalidate it on the phone, in case the server could not be told (expired session, offline).
+  try {
+    await resolveMessagingModule()?.().deleteToken?.();
+  } catch {
+    // Signing out must still complete.
+  }
 }
