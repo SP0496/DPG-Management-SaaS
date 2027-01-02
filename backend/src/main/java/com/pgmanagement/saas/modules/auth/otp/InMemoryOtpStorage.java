@@ -28,6 +28,32 @@ public class InMemoryOtpStorage implements OtpStorage {
     private final Map<String, HourlyCounter> hourlyCounters = new ConcurrentHashMap<>();
 
     @Override
+    public synchronized Reservation reserveChallenge(OtpChallenge challenge, int ttlSeconds,
+                                                     int cooldownSeconds, int hourlyLimit) {
+        String phone = challenge.e164Phone();
+        if (isHourlyLimitExceeded(phone, hourlyLimit)) {
+            return Reservation.HOURLY_LIMIT;
+        }
+        if (isCooldownActive(phone)) {
+            return Reservation.COOLDOWN;
+        }
+        saveChallenge(challenge, ttlSeconds);
+        setCooldown(phone, cooldownSeconds);
+        incrementHourlyCount(phone);
+        return Reservation.OK;
+    }
+
+    @Override
+    public synchronized void releaseChallenge(OtpChallenge challenge) {
+        String phone = challenge.e164Phone();
+        if (getChallengeId(phone).filter(challenge.challengeId()::equals).isPresent()) {
+            deleteChallenge(phone);
+            clearCooldown(phone);
+        }
+        decrementHourlyCount(phone);
+    }
+
+    @Override
     public boolean isCooldownActive(String e164Phone) {
         TimedCooldown cooldown = cooldowns.get(e164Phone);
         if (cooldown == null) {

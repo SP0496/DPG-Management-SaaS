@@ -189,6 +189,9 @@ export const pgApi = {
     size?: number;
   }) => apiRequest<PagedResponse<BookingItem>>(`/bookings/search${buildQueryString(params)}`),
   getBank: () => apiRequest<BankSummary>('/owners/me/bank'),
+  requestBankOtp: () =>
+    apiRequest<{ challengeId: string; expiresInSeconds: number; resendCooldownSeconds: number }>(
+      '/owners/me/bank/otp', { method: 'POST' }),
   saveBank: (body: { accountHolder: string; bankName: string; accountNumber: string;
     confirmAccountNumber: string; ifsc: string; upiId: string; accountType: 'CURRENT' | 'SAVINGS';
     otp: string; challengeId: string }) =>

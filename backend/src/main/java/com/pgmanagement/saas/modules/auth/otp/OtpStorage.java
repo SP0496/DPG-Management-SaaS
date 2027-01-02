@@ -7,6 +7,14 @@ import java.util.Optional;
  */
 public interface OtpStorage {
 
+    enum Reservation { OK, COOLDOWN, HOURLY_LIMIT }
+
+    /** Checks both limits and stores the challenge, cooldown and count as one atomic step. */
+    Reservation reserveChallenge(OtpChallenge challenge, int ttlSeconds, int cooldownSeconds, int hourlyLimit);
+
+    /** Refunds a failed send; removes the challenge and cooldown only if they still belong to it. */
+    void releaseChallenge(OtpChallenge challenge);
+
     boolean isCooldownActive(String e164Phone);
 
     long getCooldownRemainingSeconds(String e164Phone);

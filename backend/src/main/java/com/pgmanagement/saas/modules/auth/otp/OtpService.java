@@ -43,26 +43,27 @@ public class OtpService {
         requireHmacSecretBytes();
     }
 
+    // The purpose is part of the OTP hash, so a code only works for what it was requested for.
+    private static final String LOGIN = "";
+    private static final String BANK_CHANGE = "bank-change:";
+
     public OtpRequestResult requestOtp(String rawPhone) {
+        return request(rawPhone, LOGIN);
+    }
+
+    public OtpRequestResult requestBankOtp(String rawPhone) {
+        return request(rawPhone, BANK_CHANGE);
+    }
+
+    private OtpRequestResult request(String rawPhone, String purpose) {
         if ("disabled".equals(smsProvider.getProviderName())) {
             throw new ServiceUnavailableException("SMS authentication is not configured");
         }
         String normalizedPhone = PhoneNumberUtils.normalizeIndianE164(rawPhone);
 
-        if (otpStorage.isHourlyLimitExceeded(normalizedPhone, smsProperties.getHourlyPhoneLimit())) {
-            log.warn("Hourly OTP request limit exceeded for {}", maskPhone(normalizedPhone));
-            throw new BadRequestException("Hourly OTP request limit exceeded for this mobile number. Please wait before retrying.");
-        }
-
-        if (otpStorage.isCooldownActive(normalizedPhone)) {
-            long remainingSeconds = otpStorage.getCooldownRemainingSeconds(normalizedPhone);
-            long waitTime = remainingSeconds > 0 ? remainingSeconds : smsProperties.getResendCooldownSeconds();
-            throw new BadRequestException("Please wait " + waitTime + " seconds before requesting another verification code.");
-        }
-
         String rawOtp = generateSecureNumericOtp(smsProperties.getOtpLength());
         String challengeId = UUID.randomUUID().toString();
-        String otpHash = hmacHashOtp(challengeId, rawOtp);
+        String otpHash = hmacHashOtp(purpose + challengeId, rawOtp);
 
         Instant now = Instant.now();
         Instant expiresAt = now.plusSeconds(smsProperties.getOtpExpirationSeconds());
@@ -76,14 +77,25 @@ public class OtpService {
                 expiresAt
         );
 
-        otpStorage.saveChallenge(challenge, smsProperties.getOtpExpirationSeconds());
-        otpStorage.setCooldown(normalizedPhone, smsProperties.getResendCooldownSeconds());
-        otpStorage.incrementHourlyCount(normalizedPhone);
+        OtpStorage.Reservation reservation = otpStorage.reserveChallenge(
+                challenge,
+                smsProperties.getOtpExpirationSeconds(),
+                smsProperties.getResendCooldownSeconds(),
+                smsProperties.getHourlyPhoneLimit());
+        if (reservation == OtpStorage.Reservation.HOURLY_LIMIT) {
+            log.warn("Hourly OTP request limit exceeded for {}", maskPhone(normalizedPhone));
+            throw new BadRequestException("Hourly OTP request limit exceeded for this mobile number. Please wait before retrying.");
+        }
+        if (reservation == OtpStorage.Reservation.COOLDOWN) {
+            long remainingSeconds = otpStorage.getCooldownRemainingSeconds(normalizedPhone);
+            long waitTime = remainingSeconds > 0 ? remainingSeconds : smsProperties.getResendCooldownSeconds();
+            throw new BadRequestException("Please wait " + waitTime + " seconds before requesting another verification code.");
+        }
 
         try {
             smsProvider.sendOtp(normalizedPhone, rawOtp);
         } catch (RuntimeException ex) {
-            rollbackOtpReservation(normalizedPhone, challengeId);
+            rollbackOtpReservation(challenge);
             throw ex;
         }
 
@@ -98,6 +110,14 @@ public class OtpService {
     }
 
     public void verifyOtp(String rawPhone, String rawOtp, String optionalChallengeId) {
+        verify(rawPhone, rawOtp, optionalChallengeId, LOGIN);
+    }
+
+    public void verifyBankOtp(String rawPhone, String rawOtp, String optionalChallengeId) {
+        verify(rawPhone, rawOtp, optionalChallengeId, BANK_CHANGE);
+    }
+
+    private void verify(String rawPhone, String rawOtp, String optionalChallengeId, String purpose) {
         if ("disabled".equals(smsProvider.getProviderName())) {
             throw new ServiceUnavailableException("SMS authentication is not configured");
         }
@@ -113,7 +133,7 @@ public class OtpService {
                         .orElseThrow(() -> new BadRequestException(
                                 "Verification code has expired or was not requested. Please request a new OTP."));
 
-        String candidateHash = hmacHashOtp(activeChallengeId, rawOtp.trim());
+        String candidateHash = hmacHashOtp(purpose + activeChallengeId, rawOtp.trim());
 
         OtpVerificationResult result = otpStorage.verifyAndConsumeChallenge(
                 normalizedPhone,
@@ -145,16 +165,13 @@ public class OtpService {
         }
     }
 
-    private void rollbackOtpReservation(String normalizedPhone, String challengeId) {
+    private void rollbackOtpReservation(OtpChallenge challenge) {
         try {
-            otpStorage.deleteChallenge(normalizedPhone);
-            otpStorage.clearCooldown(normalizedPhone);
-            otpStorage.decrementHourlyCount(normalizedPhone);
-            log.warn("Rolled back OTP challenge {} and throttle reservation after SMS dispatch failure for {}",
-                    challengeId, maskPhone(normalizedPhone));
+            otpStorage.releaseChallenge(challenge);
+            log.warn("Rolled back OTP challenge {} after SMS dispatch failure", challenge.challengeId());
         } catch (RuntimeException cleanupEx) {
             log.error("Failed to roll back OTP reservation for challenge {}: {}",
-                    challengeId, cleanupEx.getClass().getSimpleName());
+                    challenge.challengeId(), cleanupEx.getClass().getSimpleName());
         }
     }
 

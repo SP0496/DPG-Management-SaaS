@@ -89,6 +89,49 @@ public class RedisOtpStorage implements OtpStorage {
             Long.class
     );
 
+    private static final DefaultRedisScript<String> RESERVE_SCRIPT = new DefaultRedisScript<>(
+            """
+            if tonumber(redis.call('GET', KEYS[3]) or '0') >= tonumber(ARGV[8]) then
+              return 'HOURLY_LIMIT'
+            end
+            if redis.call('EXISTS', KEYS[2]) == 1 then
+              return 'COOLDOWN'
+            end
+            redis.call('HSET', KEYS[1],
+              'challengeId', ARGV[1],
+              'e164Phone', ARGV[2],
+              'otpHash', ARGV[3],
+              'attempts', '0',
+              'createdAt', ARGV[4],
+              'expiresAt', ARGV[5])
+            redis.call('EXPIRE', KEYS[1], tonumber(ARGV[6]))
+            if tonumber(ARGV[7]) > 0 then
+              redis.call('SET', KEYS[2], ARGV[1], 'EX', tonumber(ARGV[7]))
+            end
+            if redis.call('INCR', KEYS[3]) == 1 then
+              redis.call('EXPIRE', KEYS[3], 3600)
+            end
+            return 'OK'
+            """,
+            String.class
+    );
+
+    private static final DefaultRedisScript<Long> RELEASE_SCRIPT = new DefaultRedisScript<>(
+            """
+            if redis.call('HGET', KEYS[1], 'challengeId') == ARGV[1] then
+              redis.call('DEL', KEYS[1])
+            end
+            if redis.call('GET', KEYS[2]) == ARGV[1] then
+              redis.call('DEL', KEYS[2])
+            end
+            if tonumber(redis.call('GET', KEYS[3]) or '0') > 0 then
+              redis.call('DECR', KEYS[3])
+            end
+            return 1
+            """,
+            Long.class
+    );
+
     private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
     private final SmsProperties smsProperties;
     private final InMemoryOtpStorage fallbackStorage;
@@ -124,6 +167,51 @@ public class RedisOtpStorage implements OtpStorage {
         }
         log.error("Redis OTP storage unavailable during {}: classification={}", operation, classification);
         throw new ServiceUnavailableException("Verification service is temporarily unavailable. Please try again.");
+    }
+
+    @Override
+    public Reservation reserveChallenge(OtpChallenge challenge, int ttlSeconds,
+                                        int cooldownSeconds, int hourlyLimit) {
+        StringRedisTemplate redis = getRedisTemplateOrThrow();
+        if (redis == null) {
+            return fallbackStorage.reserveChallenge(challenge, ttlSeconds, cooldownSeconds, hourlyLimit);
+        }
+        try {
+            String result = redis.execute(RESERVE_SCRIPT, keysFor(challenge),
+                    challenge.challengeId(),
+                    challenge.e164Phone(),
+                    challenge.otpHash(),
+                    challenge.createdAt().toString(),
+                    challenge.expiresAt().toString(),
+                    String.valueOf(Math.max(1, ttlSeconds)),
+                    String.valueOf(cooldownSeconds),
+                    String.valueOf(hourlyLimit));
+            return Reservation.valueOf(result);
+        } catch (Exception ex) {
+            handleRedisUnavailable("reserveChallenge", ex);
+            return fallbackStorage.reserveChallenge(challenge, ttlSeconds, cooldownSeconds, hourlyLimit);
+        }
+    }
+
+    @Override
+    public void releaseChallenge(OtpChallenge challenge) {
+        StringRedisTemplate redis = getRedisTemplateOrThrow();
+        if (redis == null) {
+            fallbackStorage.releaseChallenge(challenge);
+            return;
+        }
+        try {
+            redis.execute(RELEASE_SCRIPT, keysFor(challenge), challenge.challengeId());
+        } catch (Exception ex) {
+            handleRedisUnavailable("releaseChallenge", ex);
+            fallbackStorage.releaseChallenge(challenge);
+        }
+    }
+
+    private List<String> keysFor(OtpChallenge challenge) {
+        String phone = challenge.e164Phone();
+        return List.of(KEY_CHALLENGE_PREFIX + phone, KEY_COOLDOWN_PREFIX + phone,
+                KEY_RATE_PREFIX + phone + ":" + challenge.createdAt().truncatedTo(ChronoUnit.HOURS));
     }
 
     @Override

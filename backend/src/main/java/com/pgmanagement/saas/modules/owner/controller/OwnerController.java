@@ -33,6 +33,11 @@ public class OwnerController {
         return ApiResponse.success(bankService.summary(TenantContext.currentUserId()));
     }
 
+    @org.springframework.web.bind.annotation.PostMapping("/me/bank/otp")
+    public ApiResponse<com.pgmanagement.saas.modules.auth.otp.OtpRequestResult> requestBankOtp() {
+        return ApiResponse.success(bankService.requestChangeOtp(TenantContext.currentUserId()));
+    }
+
     @PutMapping("/me/bank")
     public ApiResponse<BankService.Summary> changeBank(@Valid @RequestBody BankService.Change change) {
         return ApiResponse.success(bankService.save(TenantContext.currentUserId(), change));

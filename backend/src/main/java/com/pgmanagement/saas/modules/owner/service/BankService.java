@@ -82,13 +82,17 @@ public class BankService {
     public record Beneficiary(UUID id, String holder, String upi) {}
     private record Revision(UUID id, Details details, boolean verified) {}
 
+    public com.pgmanagement.saas.modules.auth.otp.OtpRequestResult requestChangeOtp(UUID owner) {
+        return otp.requestBankOtp(sql.queryForObject("SELECT phone FROM users WHERE id = ?", String.class, owner));
+    }
+
     @Transactional
     public Summary save(UUID owner, Change change) {
         if (!change.accountNumber().equals(change.confirmAccountNumber())) {
             throw new BadRequestException("Account numbers must match");
         }
         String phone = sql.queryForObject("SELECT phone FROM users WHERE id = ? FOR UPDATE", String.class, owner);
-        otp.verifyOtp(phone, change.otp(), change.challengeId());
+        otp.verifyBankOtp(phone, change.otp(), change.challengeId());
         UUID id = UUID.randomUUID();
         Details details = new Details(change.accountHolder().trim(), change.bankName().trim(),
                 change.accountNumber(), change.ifsc(), change.upiId(), change.accountType());

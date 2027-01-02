@@ -262,7 +262,7 @@ class VerifiedRentPaymentIntegrationTest extends BookingFixtureSupport {
         String ownerAuth = "Bearer " + owner1.accessToken();
         String residentAuth = "Bearer " + res1Session.accessToken();
         mockMvc.perform(get(bankPath).header("Authorization", residentAuth)).andExpect(status().isForbidden());
-        String challenge = otp.requestOtp(owner1.phone()).challengeId();
+        String challenge = otp.requestBankOtp(owner1.phone()).challengeId();
         String number = "123456789012";
         var details = new java.util.HashMap<>(Map.of("accountHolder","Test Holder", "accountType","SAVINGS",
                 "bankName","Test Bank", "accountNumber",number,"confirmAccountNumber","000000000",

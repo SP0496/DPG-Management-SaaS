@@ -135,7 +135,7 @@ class BankServiceTest {
         });
 
         BankService.Summary summary = service.save(ownerId, change);
-        verify(otp).verifyOtp("+919800001111", "123456", "challenge-1");
+        verify(otp).verifyBankOtp("+919800001111", "123456", "challenge-1");
         assertThat(summary.bankName()).isEqualTo("HDFC Bank");
         assertThat(summary.accountNumber()).isEqualTo("****9012");
         assertThat(summary.upiId()).isEqualTo("****@hdfcbank");
