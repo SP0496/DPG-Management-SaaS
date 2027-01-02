@@ -134,3 +134,6 @@ backups/
 # --- Local Claude instructions (do not publish) ---
 /CLAUDE.md
 /karpathy-CLAUDE.md
+
+# --- Local GSD planning docs (commit_docs: false) ---
+/.planning/
