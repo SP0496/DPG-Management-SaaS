@@ -341,6 +341,11 @@ class OtpAuthenticationIntegrationTest extends AbstractIntegrationTest {
         String originalResidentProfileId = residentProfileRepository.findByUserId(UUID.fromString(originalResidentId))
                 .orElseThrow().getId().toString();
 
+        // This resident is pre-existing data already linked to the owner; booking no longer links residents.
+        var linkedProfile = residentProfileRepository.findByUserId(UUID.fromString(originalResidentId)).orElseThrow();
+        linkedProfile.setOwnerId(UUID.fromString(originalOwnerId));
+        residentProfileRepository.save(linkedProfile);
+
         String bookingId = extractId(mockMvc.perform(post("/bookings")
                         .header("Authorization", "Bearer " + firebaseOwner.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)

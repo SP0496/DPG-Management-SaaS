@@ -39,6 +39,14 @@ public class ResidentService {
     private final UserRepository userRepository;
     private final SecurityProperties securityProperties;
     private final NotificationService notifications;
+    private final ResidentInvitationService invitations;
+
+    // The invitation must be committed even though onboarding is not complete.
+    public static class InvitationPending extends ConflictException {
+        public InvitationPending() {
+            super("Invitation sent. Awaiting tenant acceptance.");
+        }
+    }
 
     @Transactional
     public void initializeProfileForResident(User residentUser) {
@@ -97,7 +105,7 @@ public class ResidentService {
         return ResidentProfileResponse.from(saved, user);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = InvitationPending.class)
     public ResidentProfileResponse onboardResident(UUID ownerId, OnboardResidentRequest request) {
         String normalizedEmail = trimToLowerOrNull(request.getEmail());
         String normalizedPhone = PhoneNumberUtils.normalizeIndianE164(request.getPhone());
@@ -110,21 +118,14 @@ public class ResidentService {
             }
             final UUID residentUserId = existingUser.getId();
             ResidentProfile existingProfile = residentProfileRepository.findLockedByUserId(residentUserId)
-                    .orElseGet(() -> ResidentProfile.builder().userId(residentUserId).kycVerified(false).build());
+                    .orElseGet(() -> residentProfileRepository.save(
+                            ResidentProfile.builder().userId(residentUserId).kycVerified(false).build()));
             if (existingProfile.getOwnerId() != null) {
                 throw new ConflictException("A resident with this phone number is already onboarded");
             }
-            existingUser.setFullName(request.getFullName().trim());
-            if (existingUser.getEmail() == null && normalizedEmail != null
-                    && !userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
-                existingUser.setEmail(normalizedEmail);
-            }
-            existingUser = userRepository.save(existingUser);
-
-            existingProfile.setOwnerId(ownerId);
-            applyOptionalProfileFields(existingProfile, request);
-            ResidentProfile savedProfile = residentProfileRepository.save(existingProfile);
-            return ResidentProfileResponse.from(savedProfile, existingUser);
+            // Consent first: nothing about the existing account is linked, changed or returned.
+            invitations.inviteUnassignedResident(ownerId, existingProfile);
+            throw new InvitationPending();
         }
 
         if (securityProperties.normalizedOwnerPhones().contains(normalizedPhone)) {
@@ -222,16 +223,13 @@ public class ResidentService {
             throw new BadRequestException("Specified user does not have the RESIDENT role");
         }
         ResidentProfile profile = residentProfileRepository.findLockedByUserId(residentUserId)
-                .orElseGet(() -> ResidentProfile.builder()
-                        .userId(residentUserId)
-                        .ownerId(ownerId)
-                        .build());
+                .orElse(null);
 
-        if (profile.getOwnerId() != null && !profile.getOwnerId().equals(ownerId)) {
-            throw new ForbiddenException("Resident belongs to another PG owner tenant");
+        // Only invitation acceptance or new-resident onboarding may assign an owner.
+        if (profile == null || !ownerId.equals(profile.getOwnerId())) {
+            throw new ForbiddenException("Resident is not linked to this PG owner");
         }
-        profile.setOwnerId(ownerId);
-        return residentProfileRepository.save(profile);
+        return profile;
     }
 
     @Transactional(readOnly = true)

@@ -67,24 +67,32 @@ public class ResidentInvitationService {
             CreateInvitationRequest request) {
         ResidentProfile profile = residentProfileRepository.findLockedByIdAndOwnerId(residentProfileId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resident not found for this owner"));
-        return issue(profile, request == null ? new CreateInvitationRequest() : request, null);
+        return issue(ownerId, profile, request == null ? new CreateInvitationRequest() : request, null);
+    }
+
+    @Transactional
+    public void inviteUnassignedResident(UUID ownerId, ResidentProfile profile) {
+        if (profile.getOwnerId() != null) {
+            throw new ConflictException("Resident is already onboarded");
+        }
+        issue(ownerId, profile, new CreateInvitationRequest(), null);
     }
 
     @Transactional
     public ResidentInvitationResponse resend(UUID ownerId, UUID invitationId) {
         UUID userId = invitationRepository.findResidentId(invitationId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invitation not found"));
-        ResidentProfile profile = residentProfileRepository.findLockedByUserIdAndOwnerId(userId, ownerId)
+        ResidentProfile profile = residentProfileRepository.findLockedByUserId(userId)
+                .filter(p -> p.getOwnerId() == null || p.getOwnerId().equals(ownerId))
                 .orElseThrow(() -> new ResourceNotFoundException("Resident not found for this owner"));
-        return issue(profile, new CreateInvitationRequest(), invitationId);
+        return issue(ownerId, profile, new CreateInvitationRequest(), invitationId);
     }
 
-    private ResidentInvitationResponse issue(ResidentProfile profile, CreateInvitationRequest request, UUID resendId) {
+    private ResidentInvitationResponse issue(UUID ownerId, ResidentProfile profile, CreateInvitationRequest request, UUID resendId) {
         WhatsAppProvider provider = providers.getIfAvailable();
         if (provider == null) {
             throw new ServiceUnavailableException("WhatsApp invitations are not configured");
         }
-        UUID ownerId = profile.getOwnerId();
         User resident = userRepository.findById(profile.getUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("Resident user account not found"));
         if (resident.getRole() != Role.RESIDENT || !resident.isActive()) {
@@ -120,7 +128,8 @@ public class ResidentInvitationService {
 
         if (request.getPropertyId() == null) {
             var owned = propertyService.listOwnerProperties(ownerId);
-            if (owned.size() > 1) {
+            // An unassigned resident can be invited without choosing a property.
+            if (owned.size() > 1 && profile.getOwnerId() != null) {
                 throw new BadRequestException("Select the property for this invitation");
             }
             // Existing owners can onboard profiles before creating their first property.
@@ -284,7 +293,7 @@ public class ResidentInvitationService {
     }
 
     private void attachResidentProfileToOwnerIfUnassigned(UUID residentUserId, UUID ownerId) {
-        ResidentProfile profile = residentProfileRepository.findByUserId(residentUserId)
+        ResidentProfile profile = residentProfileRepository.findLockedByUserId(residentUserId)
                 .orElseGet(() -> ResidentProfile.builder().userId(residentUserId).kycVerified(false).build());
         if (profile.getOwnerId() != null && !profile.getOwnerId().equals(ownerId)) {
             throw new ForbiddenException("Resident account is already assigned to another PG owner");
@@ -299,9 +308,13 @@ public class ResidentInvitationService {
                 ? InvitationStatus.EXPIRED
                 : invitation.getStatus();
 
-        String residentName = userRepository.findById(invitation.getResidentUserId())
-                .map(User::getFullName)
-                .orElse(null);
+        // Hide account details from an owner the resident is not linked to.
+        boolean linked = residentProfileRepository.findByUserId(invitation.getResidentUserId())
+                .map(p -> invitation.getOwnerId().equals(p.getOwnerId()))
+                .orElse(false);
+        String residentName = linked
+                ? userRepository.findById(invitation.getResidentUserId()).map(User::getFullName).orElse(null)
+                : null;
         String propertyName = invitation.getPropertyId() != null
                 ? propertyService.findEntityForRead(invitation.getPropertyId()).getName()
                 : null;
@@ -311,7 +324,7 @@ public class ResidentInvitationService {
                 .ownerId(invitation.getOwnerId())
                 .propertyId(invitation.getPropertyId())
                 .propertyName(propertyName)
-                .residentUserId(invitation.getResidentUserId())
+                .residentUserId(linked ? invitation.getResidentUserId() : null)
                 .residentName(residentName)
                 .phone(invitation.getPhone())
                 .deliveryStatus(invitation.getDeliveryStatus())
