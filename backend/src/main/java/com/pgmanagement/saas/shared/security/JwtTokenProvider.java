@@ -130,6 +130,8 @@ public class JwtTokenProvider {
     private Claims parseClaims(String token) {
         return Jwts.parser()
                 .verifyWith(key)
+                // Our access and refresh tokens never require decompression.
+                .zip().clear().and()
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
